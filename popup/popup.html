@@ -3,17 +3,38 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Smart Alanni PDF Compressor</title>
+    <title>Smart Alanni PDF Tools</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
-  <body>
+  <body data-theme="pink">
     <header class="header">
       <img class="header-icon" src="../icons/icon48.png" alt="" width="32" height="32" />
       <div>
         <h1 class="title">Smart Alanni</h1>
-        <p class="subtitle">PDF Compressor 💕</p>
+        <p class="subtitle">PDF Tools 💕</p>
       </div>
     </header>
+
+    <section class="theme-section">
+      <h2 class="section-label">Color</h2>
+      <div class="theme-options">
+        <label class="theme-option">
+          <input type="radio" name="theme" value="pink" checked />
+          <span class="theme-swatch theme-swatch-pink"></span>
+          <span class="theme-name">Pink</span>
+        </label>
+        <label class="theme-option">
+          <input type="radio" name="theme" value="sky" />
+          <span class="theme-swatch theme-swatch-sky"></span>
+          <span class="theme-name">Sky</span>
+        </label>
+        <label class="theme-option">
+          <input type="radio" name="theme" value="peach" />
+          <span class="theme-swatch theme-swatch-peach"></span>
+          <span class="theme-name">Peach</span>
+        </label>
+      </div>
+    </section>
 
     <nav class="tabs" role="tablist">
       <button type="button" class="tab active" data-tab="compress" role="tab">Compress</button>

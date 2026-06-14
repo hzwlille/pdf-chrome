@@ -671,4 +671,35 @@ uploadZone.addEventListener('drop', (e) => {
 
 actionBtn.addEventListener('click', runAction);
 
+const THEME_STORAGE_KEY = 'alanniTheme';
+const DEFAULT_THEME = 'pink';
+const themeInputs = document.querySelectorAll('input[name="theme"]');
+
+function applyTheme(theme) {
+  document.body.dataset.theme = theme;
+}
+
+function saveTheme(theme) {
+  chrome.storage.local.set({ [THEME_STORAGE_KEY]: theme });
+}
+
+function initTheme() {
+  chrome.storage.local.get(THEME_STORAGE_KEY, (result) => {
+    const theme = result[THEME_STORAGE_KEY] || DEFAULT_THEME;
+    const input = document.querySelector(`input[name="theme"][value="${theme}"]`);
+    if (input) input.checked = true;
+    applyTheme(theme);
+  });
+}
+
+themeInputs.forEach((input) => {
+  input.addEventListener('change', () => {
+    if (input.checked) {
+      applyTheme(input.value);
+      saveTheme(input.value);
+    }
+  });
+});
+
+initTheme();
 updateTabUi();
