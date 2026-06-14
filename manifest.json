@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Smart Alanni PDF Compressor",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A cute little PDF compressor made with love — shrink files, keep the smiles.",
   "action": {
     "default_popup": "popup/popup.html",
@@ -14,7 +14,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["lib/pdf.worker.min.mjs"],
+      "resources": ["lib/pdf.worker.min.js"],
       "matches": ["<all_urls>"]
     }
   ]

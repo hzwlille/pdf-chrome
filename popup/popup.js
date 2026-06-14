@@ -1,12 +1,14 @@
-import * as pdfjsLib from '../lib/pdf.min.mjs';
-import { jsPDF } from '../lib/jspdf.es.min.js';
-import { PDFDocument } from '../lib/pdf-lib.esm.min.js';
+/* global pdfjsLib, jspdf, PDFLib */
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL(
-  'lib/pdf.worker.min.mjs'
+  'lib/pdf.worker.min.js'
 );
 
+const { jsPDF } = jspdf;
+const { PDFDocument } = PDFLib;
+
 const RENDER_SCALE = 1.5;
+const MAX_CANVAS_SIDE = 4096;
 
 const fileInput = document.getElementById('fileInput');
 const uploadZone = document.getElementById('uploadZone');
@@ -58,8 +60,10 @@ function downloadBlob(blob, filename) {
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 function resetPreview() {
@@ -73,15 +77,22 @@ function updateQualitySection() {
   qualitySection.hidden = getMode() !== 'image';
 }
 
+function getPageRenderScale(page) {
+  const base = page.getViewport({ scale: 1 });
+  const maxSide = Math.max(base.width, base.height);
+  if (maxSide * RENDER_SCALE <= MAX_CANVAS_SIDE) return RENDER_SCALE;
+  return Math.max(0.4, MAX_CANVAS_SIDE / maxSide);
+}
+
 async function renderPageToCanvas(page, scale) {
   const viewport = page.getViewport({ scale });
   const canvas = document.createElement('canvas');
-  canvas.width = viewport.width;
-  canvas.height = viewport.height;
-  await page.render({
-    canvasContext: canvas.getContext('2d'),
-    viewport,
-  }).promise;
+  canvas.width = Math.floor(viewport.width);
+  canvas.height = Math.floor(viewport.height);
+  const ctx = canvas.getContext('2d', { alpha: false });
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport }).promise;
   return canvas;
 }
 
@@ -92,13 +103,14 @@ async function renderPreviewPage(pageNum) {
   const scale = maxWidth / baseViewport.width;
   const viewport = page.getViewport({ scale });
 
-  previewCanvas.width = viewport.width;
-  previewCanvas.height = viewport.height;
+  previewCanvas.width = Math.floor(viewport.width);
+  previewCanvas.height = Math.floor(viewport.height);
 
-  await page.render({
-    canvasContext: previewCanvas.getContext('2d'),
-    viewport,
-  }).promise;
+  const ctx = previewCanvas.getContext('2d', { alpha: false });
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, previewCanvas.width, previewCanvas.height);
+
+  await page.render({ canvasContext: ctx, viewport }).promise;
 
   previewPlaceholder.hidden = true;
   previewCanvas.hidden = false;
@@ -124,8 +136,7 @@ async function handleFile(file) {
 
   try {
     const data = new Uint8Array(await file.arrayBuffer());
-    const loadingTask = pdfjsLib.getDocument({ data });
-    pdfDoc = await loadingTask.promise;
+    pdfDoc = await pdfjsLib.getDocument({ data }).promise;
     pageCount = pdfDoc.numPages;
 
     fileMeta.textContent = `${formatSize(file.size)} · ${pageCount} page${pageCount === 1 ? '' : 's'}`;
@@ -133,7 +144,8 @@ async function handleFile(file) {
 
     compressBtn.disabled = false;
     setStatus(`Loaded "${file.name}" — ready to compress`);
-  } catch {
+  } catch (err) {
+    console.error('PDF load failed:', err);
     selectedFile = null;
     pdfDoc = null;
     fileInfo.hidden = true;
@@ -150,14 +162,10 @@ function resetProcessingState() {
 
 async function compressTextFriendly() {
   const originalBytes = await selectedFile.arrayBuffer();
-  const pdf = await PDFDocument.load(originalBytes, { ignoreEncryption: true });
-
-  pdf.setTitle('Smart Alanni PDF Compressor');
-  pdf.setAuthor('Smart Alanni');
-  pdf.setSubject('');
-  pdf.setKeywords([]);
-  pdf.setCreator('Smart Alanni PDF Compressor');
-  pdf.setProducer('Smart Alanni PDF Compressor');
+  const pdf = await PDFDocument.load(originalBytes, {
+    ignoreEncryption: true,
+    updateMetadata: false,
+  });
 
   setStatus('Optimizing PDF structure…', 'processing');
   const saved = await pdf.save({ useObjectStreams: true });
@@ -184,8 +192,9 @@ async function compressAsImages() {
     const widthPt = pageSize.width;
     const heightPt = pageSize.height;
     const orientation = widthPt > heightPt ? 'landscape' : 'portrait';
+    const scale = getPageRenderScale(page);
 
-    const canvas = await renderPageToCanvas(page, RENDER_SCALE);
+    const canvas = await renderPageToCanvas(page, scale);
     const imageData = canvas.toDataURL('image/jpeg', quality);
 
     if (pageNum === 1) {
@@ -220,8 +229,9 @@ async function runCompress() {
     } else {
       await compressAsImages();
     }
-  } catch {
-    setStatus('Compression failed — try another PDF or mode', 'error');
+  } catch (err) {
+    console.error('Compression failed:', err);
+    setStatus(`Compression failed: ${err.message || 'unknown error'}`, 'error');
   } finally {
     resetProcessingState();
   }
