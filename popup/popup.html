@@ -25,58 +25,40 @@
       <p class="file-info" id="fileInfo" hidden>
         <span id="fileName"></span>
         <span class="file-meta" id="fileMeta"></span>
+        <span class="file-detect" id="fileDetect"></span>
       </p>
     </section>
 
-    <section class="mode-section">
-      <h2 class="section-label">Compression mode</h2>
-      <label class="mode-option">
-        <input type="radio" name="mode" value="text" checked />
-        <span class="mode-card">
-          <span class="mode-title">Text-friendly ✨</span>
-          <span class="mode-desc">Keeps text sharp &amp; selectable</span>
+    <section class="size-section" id="sizeSection">
+      <h2 class="section-label">Compression size</h2>
+      <label class="size-option">
+        <input type="radio" name="size" value="light" />
+        <span class="size-card">
+          <span class="size-title">Light ✨</span>
+          <span class="size-desc">Best quality, modest savings</span>
         </span>
       </label>
-      <label class="mode-option">
-        <input type="radio" name="mode" value="image" />
-        <span class="mode-card">
-          <span class="mode-title">Max compression 🖼️</span>
-          <span class="mode-desc">Turns pages into images — smaller file</span>
+      <label class="size-option">
+        <input type="radio" name="size" value="balanced" checked />
+        <span class="size-card">
+          <span class="size-title">Balanced 💕</span>
+          <span class="size-desc">Recommended — still looks great</span>
         </span>
       </label>
-    </section>
-
-    <section class="quality-section" id="qualitySection" hidden>
-      <div class="quality-header">
-        <h2 class="section-label">JPEG quality</h2>
-        <span class="quality-value" id="qualityValue">70%</span>
-      </div>
-      <input
-        type="range"
-        id="qualitySlider"
-        min="10"
-        max="100"
-        value="70"
-        step="5"
-      />
-      <p class="quality-hint">Lower = smaller file, higher = sharper image</p>
-    </section>
-
-    <section class="preview-section">
-      <h2 class="section-label">Preview</h2>
-      <div class="preview-box" id="previewBox">
-        <p class="preview-placeholder" id="previewPlaceholder">
-          Upload a PDF to see a preview here
-        </p>
-        <canvas id="previewCanvas" hidden></canvas>
-      </div>
+      <label class="size-option">
+        <input type="radio" name="size" value="smaller" />
+        <span class="size-card">
+          <span class="size-title">Smaller 📦</span>
+          <span class="size-desc">More savings, quality protected</span>
+        </span>
+      </label>
     </section>
 
     <button type="button" class="btn-primary" id="compressBtn" disabled>
       Compress &amp; Download
     </button>
 
-    <p class="status" id="status" role="status">Ready — pick a PDF to start</p>
+    <p class="status" id="status" role="status" hidden></p>
 
     <script src="../lib/pdf.min.js"></script>
     <script src="../lib/jspdf.umd.min.js"></script>

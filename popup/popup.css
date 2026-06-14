@@ -102,26 +102,35 @@ body {
 }
 
 .file-meta {
+  display: block;
+  margin-top: 4px;
   color: #a87bb5;
 }
 
-.mode-section {
+.file-detect {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: #9b7aab;
+}
+
+.size-section {
   margin-bottom: 14px;
 }
 
-.mode-option {
+.size-option {
   display: block;
   margin-bottom: 6px;
   cursor: pointer;
 }
 
-.mode-option input {
+.size-option input {
   position: absolute;
   opacity: 0;
   pointer-events: none;
 }
 
-.mode-card {
+.size-card {
   display: block;
   padding: 10px 12px;
   border: 2px solid transparent;
@@ -130,80 +139,23 @@ body {
   transition: border-color 0.15s, background 0.15s;
 }
 
-.mode-option input:checked + .mode-card {
+.size-option input:checked + .size-card {
   border-color: #d48ec4;
   background: rgba(255, 255, 255, 0.95);
   box-shadow: 0 2px 8px rgba(200, 120, 180, 0.15);
 }
 
-.mode-title {
+.size-title {
   display: block;
   font-weight: 600;
   color: #6b4c8a;
 }
 
-.mode-desc {
+.size-desc {
   display: block;
   font-size: 11px;
   color: #a87bb5;
   margin-top: 2px;
-}
-
-.quality-section {
-  margin-bottom: 14px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.65);
-}
-
-.quality-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.quality-value {
-  font-weight: 700;
-  color: #c77dba;
-}
-
-#qualitySlider {
-  width: 100%;
-  margin: 8px 0 4px;
-  accent-color: #c77dba;
-}
-
-.quality-hint {
-  font-size: 11px;
-  color: #b08fbe;
-}
-
-.preview-section {
-  margin-bottom: 14px;
-}
-
-.preview-box {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 120px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.65);
-  border: 1px solid rgba(200, 160, 210, 0.3);
-  overflow: hidden;
-}
-
-.preview-placeholder {
-  padding: 16px;
-  text-align: center;
-  font-size: 12px;
-  color: #b08fbe;
-}
-
-#previewCanvas {
-  max-width: 100%;
-  max-height: 160px;
-  display: block;
 }
 
 .btn-primary {
@@ -247,6 +199,10 @@ body {
   text-align: center;
   background: rgba(255, 255, 255, 0.6);
   color: #8a7096;
+}
+
+.status[hidden] {
+  display: none;
 }
 
 .status.success {

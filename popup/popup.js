@@ -7,32 +7,55 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL(
 const { jsPDF } = jspdf;
 const { PDFDocument } = PDFLib;
 
-const RENDER_SCALE = 1.5;
 const MAX_CANVAS_SIDE = 4096;
+const MIN_JPEG_QUALITY = 0.55;
+const MIN_RENDER_SCALE = 0.85;
+const TEXT_CHARS_THRESHOLD = 80;
+
+const SIZE_LEVELS = {
+  light: { quality: 0.82, scale: 1.35, label: 'Light' },
+  balanced: { quality: 0.7, scale: 1.15, label: 'Balanced' },
+  smaller: { quality: 0.6, scale: 1.0, label: 'Smaller' },
+};
 
 const fileInput = document.getElementById('fileInput');
 const uploadZone = document.getElementById('uploadZone');
 const fileInfo = document.getElementById('fileInfo');
 const fileName = document.getElementById('fileName');
 const fileMeta = document.getElementById('fileMeta');
-const qualitySection = document.getElementById('qualitySection');
-const qualitySlider = document.getElementById('qualitySlider');
-const qualityValue = document.getElementById('qualityValue');
-const previewPlaceholder = document.getElementById('previewPlaceholder');
-const previewCanvas = document.getElementById('previewCanvas');
+const fileDetect = document.getElementById('fileDetect');
 const compressBtn = document.getElementById('compressBtn');
 const status = document.getElementById('status');
-const modeInputs = document.querySelectorAll('input[name="mode"]');
+const sizeSection = document.getElementById('sizeSection');
+const sizeInputs = document.querySelectorAll('input[name="size"]');
 
 let selectedFile = null;
 let pdfDoc = null;
 let pageCount = 0;
+let pdfType = 'text';
+let fileBytes = null;
+let estimatedSize = null;
 
-function getMode() {
-  return document.querySelector('input[name="mode"]:checked').value;
+function getSizeLevel() {
+  return document.querySelector('input[name="size"]:checked').value;
+}
+
+function getCompressionSettings() {
+  const level = SIZE_LEVELS[getSizeLevel()];
+  return {
+    quality: Math.max(level.quality, MIN_JPEG_QUALITY),
+    scale: Math.max(level.scale, MIN_RENDER_SCALE),
+  };
 }
 
 function setStatus(text, type = '') {
+  if (!text) {
+    status.hidden = true;
+    status.textContent = '';
+    status.className = 'status';
+    return;
+  }
+  status.hidden = false;
   status.textContent = text;
   status.className = 'status' + (type ? ` ${type}` : '');
 }
@@ -66,22 +89,46 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-function resetPreview() {
-  previewPlaceholder.hidden = false;
-  previewCanvas.hidden = true;
-  const ctx = previewCanvas.getContext('2d');
-  ctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+function updateFileMeta() {
+  if (!selectedFile) return;
+
+  let meta = `${formatSize(selectedFile.size)} · ${pageCount} page${pageCount === 1 ? '' : 's'}`;
+  if (estimatedSize != null) {
+    meta += ` → ~${formatSize(estimatedSize)} est.`;
+  }
+  fileMeta.textContent = meta;
+
+  fileDetect.textContent =
+    pdfType === 'text'
+      ? 'Text PDF — will keep text sharp ✨'
+      : 'Image/scan PDF — will compress photos 🖼️';
+
+  sizeSection.hidden = pdfType === 'text';
 }
 
-function updateQualitySection() {
-  qualitySection.hidden = getMode() !== 'image';
-}
-
-function getPageRenderScale(page) {
+function getPageRenderScale(page, targetScale) {
   const base = page.getViewport({ scale: 1 });
   const maxSide = Math.max(base.width, base.height);
-  if (maxSide * RENDER_SCALE <= MAX_CANVAS_SIDE) return RENDER_SCALE;
-  return Math.max(0.4, MAX_CANVAS_SIDE / maxSide);
+  const capped = Math.min(targetScale, MAX_CANVAS_SIDE / maxSide);
+  return Math.max(MIN_RENDER_SCALE, capped);
+}
+
+async function detectPdfType(doc) {
+  const pagesToCheck = Math.min(doc.numPages, 3);
+  let totalChars = 0;
+
+  for (let i = 1; i <= pagesToCheck; i += 1) {
+    const page = await doc.getPage(i);
+    const content = await page.getTextContent();
+    const chars = content.items.reduce(
+      (sum, item) => sum + (item.str || '').replace(/\s+/g, '').length,
+      0
+    );
+    totalChars += chars;
+  }
+
+  const avgChars = totalChars / pagesToCheck;
+  return avgChars >= TEXT_CHARS_THRESHOLD ? 'text' : 'image';
 }
 
 async function renderPageToCanvas(page, scale) {
@@ -96,24 +143,50 @@ async function renderPageToCanvas(page, scale) {
   return canvas;
 }
 
-async function renderPreviewPage(pageNum) {
-  const page = await pdfDoc.getPage(pageNum);
-  const baseViewport = page.getViewport({ scale: 1 });
-  const maxWidth = 340;
-  const scale = maxWidth / baseViewport.width;
-  const viewport = page.getViewport({ scale });
+function dataUrlByteSize(dataUrl) {
+  const base64 = dataUrl.split(',')[1] || '';
+  return Math.ceil((base64.length * 3) / 4);
+}
 
-  previewCanvas.width = Math.floor(viewport.width);
-  previewCanvas.height = Math.floor(viewport.height);
+async function estimateTextSize(bytes) {
+  const pdf = await PDFDocument.load(bytes, {
+    ignoreEncryption: true,
+    updateMetadata: false,
+  });
+  const saved = await pdf.save({ useObjectStreams: true });
+  return saved.byteLength;
+}
 
-  const ctx = previewCanvas.getContext('2d', { alpha: false });
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, previewCanvas.width, previewCanvas.height);
+async function estimateImageSize() {
+  const { quality, scale } = getCompressionSettings();
+  const page = await pdfDoc.getPage(1);
+  const renderScale = getPageRenderScale(page, scale);
+  const canvas = await renderPageToCanvas(page, renderScale);
+  const dataUrl = canvas.toDataURL('image/jpeg', quality);
+  const pageBytes = dataUrlByteSize(dataUrl);
+  const pdfOverhead = 12000;
+  return Math.round(pdfOverhead + pageBytes * pageCount * 1.08);
+}
 
-  await page.render({ canvasContext: ctx, viewport }).promise;
+async function refreshEstimate() {
+  if (!selectedFile || !pdfDoc) return;
 
-  previewPlaceholder.hidden = true;
-  previewCanvas.hidden = false;
+  estimatedSize = null;
+  updateFileMeta();
+  setStatus('Estimating output size…', 'processing');
+
+  try {
+    if (pdfType === 'text') {
+      estimatedSize = await estimateTextSize(fileBytes);
+    } else {
+      estimatedSize = await estimateImageSize();
+    }
+    updateFileMeta();
+    setStatus('');
+  } catch (err) {
+    console.warn('Size estimate failed:', err);
+    setStatus('');
+  }
 }
 
 async function handleFile(file) {
@@ -125,31 +198,32 @@ async function handleFile(file) {
   selectedFile = file;
   pdfDoc = null;
   pageCount = 0;
+  pdfType = 'text';
+  fileBytes = null;
+  estimatedSize = null;
   compressBtn.disabled = true;
   fileInfo.hidden = true;
-  resetPreview();
-
-  fileName.textContent = file.name;
-  fileMeta.textContent = `${formatSize(file.size)} · loading…`;
-  fileInfo.hidden = false;
   setStatus('Loading PDF…', 'processing');
 
   try {
-    const data = new Uint8Array(await file.arrayBuffer());
+    fileBytes = await file.arrayBuffer();
+    const data = new Uint8Array(fileBytes);
     pdfDoc = await pdfjsLib.getDocument({ data }).promise;
     pageCount = pdfDoc.numPages;
+    pdfType = await detectPdfType(pdfDoc);
 
-    fileMeta.textContent = `${formatSize(file.size)} · ${pageCount} page${pageCount === 1 ? '' : 's'}`;
-    await renderPreviewPage(1);
+    fileName.textContent = file.name;
+    fileInfo.hidden = false;
+    updateFileMeta();
 
+    await refreshEstimate();
     compressBtn.disabled = false;
-    setStatus(`Loaded "${file.name}" — ready to compress`);
   } catch (err) {
     console.error('PDF load failed:', err);
     selectedFile = null;
     pdfDoc = null;
+    fileBytes = null;
     fileInfo.hidden = true;
-    resetPreview();
     setStatus('Could not read this PDF — try another file', 'error');
   }
 }
@@ -161,13 +235,12 @@ function resetProcessingState() {
 }
 
 async function compressTextFriendly() {
-  const originalBytes = await selectedFile.arrayBuffer();
-  const pdf = await PDFDocument.load(originalBytes, {
+  const pdf = await PDFDocument.load(fileBytes, {
     ignoreEncryption: true,
     updateMetadata: false,
   });
 
-  setStatus('Optimizing PDF structure…', 'processing');
+  setStatus('Optimizing PDF…', 'processing');
   const saved = await pdf.save({ useObjectStreams: true });
   const blob = new Blob([saved], { type: 'application/pdf' });
   downloadBlob(blob, outputFileName());
@@ -177,11 +250,11 @@ async function compressTextFriendly() {
     blob.size < selectedFile.size
       ? `saved ~${savedPct}%`
       : 'already pretty lean';
-  setStatus(`Done! Text-friendly download ready (${delta}) 💕`, 'success');
+  setStatus(`Done! Download ready (${delta}) 💕`, 'success');
 }
 
 async function compressAsImages() {
-  const quality = Number(qualitySlider.value) / 100;
+  const { quality, scale } = getCompressionSettings();
   let doc = null;
 
   for (let pageNum = 1; pageNum <= pageCount; pageNum += 1) {
@@ -192,9 +265,9 @@ async function compressAsImages() {
     const widthPt = pageSize.width;
     const heightPt = pageSize.height;
     const orientation = widthPt > heightPt ? 'landscape' : 'portrait';
-    const scale = getPageRenderScale(page);
+    const renderScale = getPageRenderScale(page, scale);
 
-    const canvas = await renderPageToCanvas(page, scale);
+    const canvas = await renderPageToCanvas(page, renderScale);
     const imageData = canvas.toDataURL('image/jpeg', quality);
 
     if (pageNum === 1) {
@@ -213,7 +286,7 @@ async function compressAsImages() {
 
   setStatus('Building compressed PDF…', 'processing');
   doc.save(outputFileName());
-  setStatus('Done! Max compression download started 💕', 'success');
+  setStatus('Done! Download started 💕', 'success');
 }
 
 async function runCompress() {
@@ -224,7 +297,7 @@ async function runCompress() {
   compressBtn.textContent = 'Compressing…';
 
   try {
-    if (getMode() === 'text') {
+    if (pdfType === 'text') {
       await compressTextFriendly();
     } else {
       await compressAsImages();
@@ -237,12 +310,10 @@ async function runCompress() {
   }
 }
 
-modeInputs.forEach((input) => {
-  input.addEventListener('change', updateQualitySection);
-});
-
-qualitySlider.addEventListener('input', () => {
-  qualityValue.textContent = `${qualitySlider.value}%`;
+sizeInputs.forEach((input) => {
+  input.addEventListener('change', () => {
+    if (pdfType === 'image' && pdfDoc) refreshEstimate();
+  });
 });
 
 fileInput.addEventListener('change', () => {
@@ -265,5 +336,3 @@ uploadZone.addEventListener('drop', (e) => {
 });
 
 compressBtn.addEventListener('click', runCompress);
-
-updateQualitySection();
