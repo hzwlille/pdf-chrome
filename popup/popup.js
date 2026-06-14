@@ -135,7 +135,7 @@ function downloadBlob(blob, filename) {
 
 function outputFileName(suffix) {
   const base = selectedFile.name.replace(/\.pdf$/i, '') || 'document';
-  return `${base}-alanni-${suffix}.pdf`;
+  return `${base}-${suffix}.pdf`;
 }
 
 function showPasswordPrompt(onUnlock) {
@@ -575,7 +575,7 @@ async function runMerge() {
 
     const saved = await merged.save({ useObjectStreams: true });
     const blob = new Blob([saved], { type: 'application/pdf' });
-    downloadBlob(blob, 'alanni-merged.pdf');
+    downloadBlob(blob, 'merged.pdf');
 
     const summary = formatBeforeAfter(beforeBytes, blob.size);
     setStatus(`Done! ${summary} 💕`, 'success');
@@ -612,7 +612,7 @@ async function runSplit() {
     }
 
     const zipBlob = await zip.generateAsync({ type: 'blob' });
-    downloadBlob(zipBlob, `${base}-alanni-split.zip`);
+    downloadBlob(zipBlob, `${base}-split.zip`);
 
     const summary = formatBeforeAfter(beforeBytes, zipBlob.size);
     setStatus(`Done! ${total} pages → zip · ${summary} 💕`, 'success');
