@@ -1,0 +1,18 @@
+{
+  "folders": [
+    {
+      "name": "Smart Alanni PDF Compressor",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/.git": true
+    },
+    "editor.formatOnSave": true,
+    "editor.tabSize": 2
+  },
+  "extensions": {
+    "recommendations": []
+  }
+}
