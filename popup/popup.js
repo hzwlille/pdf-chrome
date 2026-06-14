@@ -1,8 +1,12 @@
 import * as pdfjsLib from '../lib/pdf.min.mjs';
+import { jsPDF } from '../lib/jspdf.es.min.js';
+import { PDFDocument } from '../lib/pdf-lib.esm.min.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL(
   'lib/pdf.worker.min.mjs'
 );
+
+const RENDER_SCALE = 1.5;
 
 const fileInput = document.getElementById('fileInput');
 const uploadZone = document.getElementById('uploadZone');
@@ -44,6 +48,20 @@ function isPdfFile(file) {
   );
 }
 
+function outputFileName() {
+  const base = selectedFile.name.replace(/\.pdf$/i, '') || 'document';
+  return `${base}-alanni-compressed.pdf`;
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 function resetPreview() {
   previewPlaceholder.hidden = false;
   previewCanvas.hidden = true;
@@ -53,6 +71,18 @@ function resetPreview() {
 
 function updateQualitySection() {
   qualitySection.hidden = getMode() !== 'image';
+}
+
+async function renderPageToCanvas(page, scale) {
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  await page.render({
+    canvasContext: canvas.getContext('2d'),
+    viewport,
+  }).promise;
+  return canvas;
 }
 
 async function renderPreviewPage(pageNum) {
@@ -118,32 +148,83 @@ function resetProcessingState() {
   compressBtn.textContent = 'Compress & Download';
 }
 
-function runFakeCompress() {
+async function compressTextFriendly() {
+  const originalBytes = await selectedFile.arrayBuffer();
+  const pdf = await PDFDocument.load(originalBytes, { ignoreEncryption: true });
+
+  pdf.setTitle('Smart Alanni PDF Compressor');
+  pdf.setAuthor('Smart Alanni');
+  pdf.setSubject('');
+  pdf.setKeywords([]);
+  pdf.setCreator('Smart Alanni PDF Compressor');
+  pdf.setProducer('Smart Alanni PDF Compressor');
+
+  setStatus('Optimizing PDF structure…', 'processing');
+  const saved = await pdf.save({ useObjectStreams: true });
+  const blob = new Blob([saved], { type: 'application/pdf' });
+  downloadBlob(blob, outputFileName());
+
+  const savedPct = ((1 - blob.size / selectedFile.size) * 100).toFixed(0);
+  const delta =
+    blob.size < selectedFile.size
+      ? `saved ~${savedPct}%`
+      : 'already pretty lean';
+  setStatus(`Done! Text-friendly download ready (${delta}) 💕`, 'success');
+}
+
+async function compressAsImages() {
+  const quality = Number(qualitySlider.value) / 100;
+  let doc = null;
+
+  for (let pageNum = 1; pageNum <= pageCount; pageNum += 1) {
+    setStatus(`Rendering page ${pageNum}/${pageCount}…`, 'processing');
+
+    const page = await pdfDoc.getPage(pageNum);
+    const pageSize = page.getViewport({ scale: 1 });
+    const widthPt = pageSize.width;
+    const heightPt = pageSize.height;
+    const orientation = widthPt > heightPt ? 'landscape' : 'portrait';
+
+    const canvas = await renderPageToCanvas(page, RENDER_SCALE);
+    const imageData = canvas.toDataURL('image/jpeg', quality);
+
+    if (pageNum === 1) {
+      doc = new jsPDF({
+        orientation,
+        unit: 'pt',
+        format: [widthPt, heightPt],
+        compress: true,
+      });
+    } else {
+      doc.addPage([widthPt, heightPt], orientation);
+    }
+
+    doc.addImage(imageData, 'JPEG', 0, 0, widthPt, heightPt, undefined, 'FAST');
+  }
+
+  setStatus('Building compressed PDF…', 'processing');
+  doc.save(outputFileName());
+  setStatus('Done! Max compression download started 💕', 'success');
+}
+
+async function runCompress() {
   if (!selectedFile || !pdfDoc) return;
 
   compressBtn.disabled = true;
   compressBtn.classList.add('loading');
   compressBtn.textContent = 'Compressing…';
 
-  const mode = getMode();
-  const total = pageCount;
-  let step = 0;
-
-  setStatus(`Processing page 1/${total}…`, 'processing');
-
-  const timer = setInterval(() => {
-    step += 1;
-    if (step < total) {
-      setStatus(`Processing page ${step + 1}/${total}…`, 'processing');
-      return;
+  try {
+    if (getMode() === 'text') {
+      await compressTextFriendly();
+    } else {
+      await compressAsImages();
     }
-
-    clearInterval(timer);
+  } catch {
+    setStatus('Compression failed — try another PDF or mode', 'error');
+  } finally {
     resetProcessingState();
-
-    const modeLabel = mode === 'text' ? 'text-friendly' : 'image';
-    setStatus(`Done! (${modeLabel} mode — download coming next step 💕)`, 'success');
-  }, 400);
+  }
 }
 
 modeInputs.forEach((input) => {
@@ -173,6 +254,6 @@ uploadZone.addEventListener('drop', (e) => {
   if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
 });
 
-compressBtn.addEventListener('click', runFakeCompress);
+compressBtn.addEventListener('click', runCompress);
 
 updateQualitySection();
