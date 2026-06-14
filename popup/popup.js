@@ -1,3 +1,9 @@
+import * as pdfjsLib from '../lib/pdf.min.mjs';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL(
+  'lib/pdf.worker.min.mjs'
+);
+
 const fileInput = document.getElementById('fileInput');
 const uploadZone = document.getElementById('uploadZone');
 const fileInfo = document.getElementById('fileInfo');
@@ -13,7 +19,8 @@ const status = document.getElementById('status');
 const modeInputs = document.querySelectorAll('input[name="mode"]');
 
 let selectedFile = null;
-let fakePageCount = 0;
+let pdfDoc = null;
+let pageCount = 0;
 
 function getMode() {
   return document.querySelector('input[name="mode"]:checked').value;
@@ -30,69 +37,96 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function updateQualitySection() {
-  const show = getMode() === 'image';
-  qualitySection.hidden = !show;
+function isPdfFile(file) {
+  return (
+    file &&
+    (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'))
+  );
 }
 
-function drawFakePreview() {
+function resetPreview() {
+  previewPlaceholder.hidden = false;
+  previewCanvas.hidden = true;
+  const ctx = previewCanvas.getContext('2d');
+  ctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+}
+
+function updateQualitySection() {
+  qualitySection.hidden = getMode() !== 'image';
+}
+
+async function renderPreviewPage(pageNum) {
+  const page = await pdfDoc.getPage(pageNum);
+  const baseViewport = page.getViewport({ scale: 1 });
+  const maxWidth = 340;
+  const scale = maxWidth / baseViewport.width;
+  const viewport = page.getViewport({ scale });
+
+  previewCanvas.width = viewport.width;
+  previewCanvas.height = viewport.height;
+
+  await page.render({
+    canvasContext: previewCanvas.getContext('2d'),
+    viewport,
+  }).promise;
+
   previewPlaceholder.hidden = true;
   previewCanvas.hidden = false;
-
-  const ctx = previewCanvas.getContext('2d');
-  previewCanvas.width = 280;
-  previewCanvas.height = 160;
-
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, 280, 160);
-  ctx.strokeStyle = '#e8b4d4';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(12, 12, 256, 136);
-
-  ctx.fillStyle = '#6b4c8a';
-  ctx.font = 'bold 14px sans-serif';
-  ctx.fillText('Preview placeholder', 24, 40);
-  ctx.fillStyle = '#a87bb5';
-  ctx.font = '12px sans-serif';
-  ctx.fillText(selectedFile.name, 24, 62);
-  ctx.fillText(`${fakePageCount} page(s) — real render in Step 6`, 24, 82);
-  ctx.font = '20px sans-serif';
-  ctx.fillText('💕', 240, 36);
 }
 
-function handleFile(file) {
-  if (!file || file.type !== 'application/pdf') {
+async function handleFile(file) {
+  if (!isPdfFile(file)) {
     setStatus('Please choose a valid PDF file', 'error');
     return;
   }
 
   selectedFile = file;
-  fakePageCount = Math.max(1, (Math.floor(file.size / 50000) % 12) + 1);
+  pdfDoc = null;
+  pageCount = 0;
+  compressBtn.disabled = true;
+  fileInfo.hidden = true;
+  resetPreview();
 
   fileName.textContent = file.name;
-  fileMeta.textContent = `${formatSize(file.size)} · ${fakePageCount} pages (estimated)`;
+  fileMeta.textContent = `${formatSize(file.size)} · loading…`;
   fileInfo.hidden = false;
+  setStatus('Loading PDF…', 'processing');
 
-  compressBtn.disabled = false;
-  drawFakePreview();
-  setStatus(`Loaded "${file.name}" — ready to compress`);
+  try {
+    const data = new Uint8Array(await file.arrayBuffer());
+    const loadingTask = pdfjsLib.getDocument({ data });
+    pdfDoc = await loadingTask.promise;
+    pageCount = pdfDoc.numPages;
+
+    fileMeta.textContent = `${formatSize(file.size)} · ${pageCount} page${pageCount === 1 ? '' : 's'}`;
+    await renderPreviewPage(1);
+
+    compressBtn.disabled = false;
+    setStatus(`Loaded "${file.name}" — ready to compress`);
+  } catch {
+    selectedFile = null;
+    pdfDoc = null;
+    fileInfo.hidden = true;
+    resetPreview();
+    setStatus('Could not read this PDF — try another file', 'error');
+  }
 }
 
 function resetProcessingState() {
   compressBtn.classList.remove('loading');
-  compressBtn.disabled = false;
+  compressBtn.disabled = !selectedFile;
   compressBtn.textContent = 'Compress & Download';
 }
 
 function runFakeCompress() {
-  if (!selectedFile) return;
+  if (!selectedFile || !pdfDoc) return;
 
   compressBtn.disabled = true;
   compressBtn.classList.add('loading');
   compressBtn.textContent = 'Compressing…';
 
   const mode = getMode();
-  const total = fakePageCount;
+  const total = pageCount;
   let step = 0;
 
   setStatus(`Processing page 1/${total}…`, 'processing');
@@ -108,7 +142,7 @@ function runFakeCompress() {
     resetProcessingState();
 
     const modeLabel = mode === 'text' ? 'text-friendly' : 'image';
-    setStatus(`Done! (${modeLabel} mode — fake download for now 💕)`, 'success');
+    setStatus(`Done! (${modeLabel} mode — download coming next step 💕)`, 'success');
   }, 400);
 }
 
