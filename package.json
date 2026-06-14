@@ -13,6 +13,8 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "jspdf": "^2.5.2",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.4.168"
   }
 }
