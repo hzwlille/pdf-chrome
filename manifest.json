@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Smart Alanni PDF Tools",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "Cute PDF tools for Alanni — compress, merge, split, and more.",
   "action": {
     "default_popup": "popup/popup.html",
