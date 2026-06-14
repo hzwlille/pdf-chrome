@@ -15,11 +15,17 @@
       </div>
     </header>
 
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab active" data-tab="compress" role="tab">Compress</button>
+      <button type="button" class="tab" data-tab="merge" role="tab">Merge</button>
+      <button type="button" class="tab" data-tab="split" role="tab">Split</button>
+    </nav>
+
     <section class="upload-section">
       <label class="upload-zone" id="uploadZone" for="fileInput">
         <span class="upload-emoji">📄</span>
-        <span class="upload-label">Drop a PDF here or click to browse</span>
-        <span class="upload-hint">Only .pdf files</span>
+        <span class="upload-label" id="uploadLabel">Drop a PDF here or click to browse</span>
+        <span class="upload-hint" id="uploadHint">Only .pdf files</span>
         <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden />
       </label>
       <p class="file-info" id="fileInfo" hidden>
@@ -28,6 +34,16 @@
         <span class="file-detect" id="fileDetect"></span>
       </p>
     </section>
+
+    <section class="password-section" id="passwordSection" hidden>
+      <h2 class="section-label">PDF password 🔒</h2>
+      <div class="password-row">
+        <input type="password" id="passwordInput" placeholder="Enter password" />
+        <button type="button" class="btn-secondary" id="passwordBtn">Unlock</button>
+      </div>
+    </section>
+
+    <ul class="merge-list" id="mergeList" hidden></ul>
 
     <section class="size-section" id="sizeSection">
       <h2 class="section-label">Compression size</h2>
@@ -54,15 +70,15 @@
       </label>
     </section>
 
-    <button type="button" class="btn-primary" id="compressBtn" disabled>
+    <button type="button" class="btn-primary" id="actionBtn" disabled>
       Compress &amp; Download
     </button>
 
     <p class="status" id="status" role="status" hidden></p>
 
     <script src="../lib/pdf.min.js"></script>
-    <script src="../lib/jspdf.umd.min.js"></script>
     <script src="../lib/pdf-lib.min.js"></script>
+    <script src="../lib/jszip.min.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

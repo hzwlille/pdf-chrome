@@ -3,11 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "copy-libs": "cp node_modules/pdfjs-dist/legacy/build/pdf.min.js lib/ && cp node_modules/pdfjs-dist/legacy/build/pdf.worker.min.js lib/ && cp node_modules/jspdf/dist/jspdf.umd.min.js lib/ && cp node_modules/pdf-lib/dist/pdf-lib.min.js lib/",
+    "copy-libs": "cp node_modules/pdfjs-dist/legacy/build/pdf.min.js lib/ && cp node_modules/pdfjs-dist/legacy/build/pdf.worker.min.js lib/ && cp node_modules/pdf-lib/dist/pdf-lib.min.js lib/ && cp node_modules/jszip/dist/jszip.min.js lib/",
     "postinstall": "npm run copy-libs"
   },
   "dependencies": {
-    "jspdf": "^2.5.2",
+    "jszip": "^3.10.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^3.11.174"
   }
