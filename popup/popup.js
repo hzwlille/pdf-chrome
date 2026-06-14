@@ -69,6 +69,7 @@ let pageTypes = [];
 
 let mergeItems = [];
 let dragSrcId = null;
+let loadGeneration = 0;
 
 function getSizeLevel() {
   return document.querySelector('input[name="size"]:checked').value;
@@ -180,6 +181,20 @@ function getPageRenderScale(page, targetScale) {
 
 async function classifyPage(doc, pageNum) {
   const page = await doc.getPage(pageNum);
+  const ops = await page.getOperatorList();
+  const { OPS } = pdfjsLib;
+  const imageOps = new Set(
+    [
+      OPS.paintImageXObject,
+      OPS.paintJpegXObject,
+      OPS.paintInlineImageXObject,
+      OPS.paintImageXObjectRepeat,
+    ].filter((op) => op != null)
+  );
+  if (ops.fnArray.some((fn) => imageOps.has(fn))) {
+    return 'image';
+  }
+
   const content = await page.getTextContent();
   const chars = content.items.reduce(
     (sum, item) => sum + (item.str || '').replace(/\s+/g, '').length,
@@ -230,8 +245,10 @@ function updateFileMeta() {
   } else {
     fileDetect.textContent = 'Text PDF — keeping text sharp ✨';
   }
+}
 
-  sizeSection.hidden = image === 0;
+function shouldShowSizeSection() {
+  return currentTab === 'compress' && Boolean(selectedFile && pdfDoc);
 }
 
 function updateActionButton() {
@@ -251,9 +268,29 @@ function updateTabUi() {
   uploadHint.textContent = labels.hint;
   fileInput.multiple = currentTab === 'merge';
   mergeList.hidden = currentTab !== 'merge' || mergeItems.length === 0;
-  sizeSection.hidden =
-    currentTab !== 'compress' || pageTypes.every((t) => t === 'text');
+  sizeSection.hidden = !shouldShowSizeSection();
   updateActionButton();
+}
+
+function restoreUiFromState() {
+  if (currentTab === 'merge') {
+    fileInfo.hidden = true;
+    renderMergeList();
+  } else if (selectedFile) {
+    fileName.textContent = selectedFile.name;
+    fileInfo.hidden = false;
+    if (pdfDoc) {
+      updateFileMeta();
+    } else {
+      fileMeta.textContent = `${formatSize(selectedFile.size)}${
+        passwordCallback ? ' · password required 🔒' : ''
+      }`;
+      fileDetect.textContent = '';
+    }
+  } else {
+    fileInfo.hidden = true;
+  }
+  updateTabUi();
 }
 
 function resetSingleFileState() {
@@ -265,6 +302,7 @@ function resetSingleFileState() {
   pageTypes = [];
   fileInfo.hidden = true;
   hidePasswordPrompt();
+  updateTabUi();
 }
 
 function resetMergeState() {
@@ -273,19 +311,23 @@ function resetMergeState() {
 }
 
 function switchTab(tab) {
+  const sameTab = tab === currentTab;
   currentTab = tab;
-  pdfPassword = '';
-  passwordInput.value = '';
-  hidePasswordPrompt();
-  resetSingleFileState();
-  resetMergeState();
   setStatus('');
-  fileInput.value = '';
+
+  if (!sameTab) {
+    fileInput.value = '';
+  }
 
   tabs.forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === tab);
   });
-  updateTabUi();
+
+  restoreUiFromState();
+
+  if (!sameTab && currentTab === 'compress' && selectedFile && pdfDoc) {
+    refreshEstimate();
+  }
 }
 
 async function analyzePages(doc) {
@@ -352,39 +394,41 @@ async function handleSingleFile(file, password = pdfPassword) {
     return;
   }
 
+  const gen = ++loadGeneration;
   selectedFile = file;
-  pdfDoc = null;
-  pageCount = 0;
-  fileBytes = null;
-  estimatedSize = null;
-  pageTypes = [];
   actionBtn.disabled = true;
-  fileInfo.hidden = true;
+  fileName.textContent = file.name;
+  fileInfo.hidden = false;
+  fileMeta.textContent = `${formatSize(file.size)} · Loading…`;
+  fileDetect.textContent = '';
   setStatus('Loading PDF…', 'processing');
 
   try {
     await openSinglePdf(file, password);
+    if (gen !== loadGeneration) return;
+
     pdfPassword = password || '';
     hidePasswordPrompt();
 
-    fileName.textContent = file.name;
-    fileInfo.hidden = false;
     updateFileMeta();
 
     if (currentTab === 'compress') {
       await refreshEstimate();
     }
-    updateActionButton();
+    if (gen !== loadGeneration) return;
+
+    updateTabUi();
     setStatus('');
   } catch (err) {
+    if (gen !== loadGeneration) return;
+
     if (isPasswordError(err)) {
-      selectedFile = file;
-      fileName.textContent = file.name;
-      fileInfo.hidden = false;
+      pdfDoc = null;
       fileMeta.textContent = `${formatSize(file.size)} · password required 🔒`;
       fileDetect.textContent = '';
       showPasswordPrompt(() => handleSingleFile(file, passwordInput.value));
       setStatus('This PDF is password-protected', 'processing');
+      updateTabUi();
       return;
     }
     console.error('PDF load failed:', err);
@@ -657,8 +701,21 @@ passwordInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') passwordBtn.click();
 });
 
+fileInput.addEventListener('click', () => {
+  // Allow picking the same file again; memory state stays until a new file is chosen.
+  fileInput.value = '';
+});
+
+fileInput.addEventListener('cancel', () => {
+  restoreUiFromState();
+});
+
 fileInput.addEventListener('change', () => {
-  if (fileInput.files?.length) handleFiles(fileInput.files);
+  if (!fileInput.files?.length) {
+    restoreUiFromState();
+    return;
+  }
+  handleFiles(fileInput.files);
 });
 
 uploadZone.addEventListener('dragover', (e) => {

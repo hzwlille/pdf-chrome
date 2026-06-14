@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "allowed_permissions": ["storage"],
+  "forbidden_keys": [
+    "host_permissions",
+    "optional_host_permissions",
+    "background",
+    "content_scripts",
+    "externally_connectable",
+    "oauth2",
+    "commands"
+  ],
+  "allowed_war_resources": ["lib/pdf.worker.min.js"],
+  "package_paths": ["manifest.json", "icons", "popup", "lib"],
+  "required_files": [
+    "manifest.json",
+    "popup/popup.html",
+    "popup/popup.css",
+    "popup/popup.js",
+    "icons/icon16.png",
+    "icons/icon48.png",
+    "icons/icon128.png",
+    "lib/pdf.min.js",
+    "lib/pdf.worker.min.js",
+    "lib/pdf-lib.min.js",
+    "lib/jszip.min.js",
+    "docs/privacy-policy.html",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "icon_sizes": {
+    "icons/icon16.png": 16,
+    "icons/icon48.png": 48,
+    "icons/icon128.png": 128
+  },
+  "max_description_length": 132,
+  "max_zip_bytes": 20971520,
+  "forbidden_lib_patterns": ["http://", "https://", "import(", "eval("]
+}

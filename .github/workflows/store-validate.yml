@@ -1,0 +1,42 @@
+name: Store validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Validate store policy
+        run: npm run validate:store
+
+      - name: Build store package
+        run: npm run package:store
+
+      - name: Check ZIP size
+        run: |
+          ZIP="dist/smart-alanni-pdf-tools-v$(node -pe "require('./manifest.json').version").zip"
+          SIZE=$(stat -c%s "$ZIP")
+          MAX=20971520
+          echo "ZIP size: $SIZE bytes"
+          if [ "$SIZE" -gt "$MAX" ]; then
+            echo "ZIP exceeds 20MB limit"
+            exit 1
+          fi
+
+      - name: Upload store ZIP artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-store-package
+          path: dist/smart-alanni-pdf-tools-v*.zip
+          retention-days: 30

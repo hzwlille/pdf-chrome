@@ -167,9 +167,11 @@ Quality floors: JPEG ≥ 55%, render scale ≥ 0.85× so output never looks too 
 
 - [ ] Test all three tabs after changes
 - [ ] Confirm icons show in toolbar (`icons/icon16.png`, etc.)
-- [ ] Update `manifest.json` version (semver)
-- [ ] Commit and push to `main`
-- [ ] Reload extension locally before sharing
+- [ ] Bump `version` in `manifest.json` **and** `package.json` (must match)
+- [ ] Add a `CHANGELOG.md` entry for that version
+- [ ] Run `npm run release:store` (validates policy + builds ZIP + prints review notes)
+- [ ] Commit and push to `main` (CI runs the same validation)
+- [ ] Upload the ZIP from `dist/` to the Chrome Web Store
 
 ## Chrome Web Store
 
@@ -177,18 +179,23 @@ Ready-to-publish assets and docs:
 
 | Path | Purpose |
 |------|---------|
+| [`store/UPDATES.md`](store/UPDATES.md) | **Fast updates** — frozen permissions, review notes, what not to change |
 | [`store/PUBLISHING.md`](store/PUBLISHING.md) | Step-by-step submit checklist |
 | [`store/LISTING.md`](store/LISTING.md) | Copy-paste store description & privacy answers |
 | [`docs/privacy-policy.html`](docs/privacy-policy.html) | Privacy policy (required URL for listing) |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Bundled library licenses |
+| [`CHANGELOG.md`](CHANGELOG.md) | Version history + paste into store review notes |
 
-### Build the upload ZIP
+### Validate and build the upload ZIP
 
 ```bash
-npm run package:store
+npm run validate:store   # policy check only
+npm run release:store    # validate + ZIP + review notes (recommended)
 ```
 
-Creates `dist/smart-alanni-pdf-tools-v<version>.zip` — upload this to the [Developer Dashboard](https://chrome.google.com/webstore/devconsole).
+Creates `dist/smart-alanni-pdf-tools-v<version>.zip` and `dist/REVIEW-NOTES-v<version>.txt` — upload the ZIP to the [Developer Dashboard](https://chrome.google.com/webstore/devconsole) and paste the review notes.
+
+**Routine updates stay fast** when permissions stay `storage` only and `web_accessible_resources` unchanged — enforced by `store/manifest.policy.json` and CI.
 
 ### Store promo assets
 

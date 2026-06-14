@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+node "$ROOT/scripts/validate-store.mjs"
+
 VERSION="$(node -pe "require('./manifest.json').version")"
 OUT_DIR="$ROOT/dist"
 ZIP_NAME="smart-alanni-pdf-tools-v${VERSION}.zip"
