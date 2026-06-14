@@ -2,9 +2,82 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Smart Alanni PDF Compressor</title>
+    <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <p>💕 Step 1 — skeleton OK for Alanni. Step 2 will build the UI here.</p>
+    <header class="header">
+      <img class="header-icon" src="../icons/icon48.png" alt="" width="32" height="32" />
+      <div>
+        <h1 class="title">Smart Alanni</h1>
+        <p class="subtitle">PDF Compressor 💕</p>
+      </div>
+    </header>
+
+    <section class="upload-section">
+      <label class="upload-zone" id="uploadZone" for="fileInput">
+        <span class="upload-emoji">📄</span>
+        <span class="upload-label">Drop a PDF here or click to browse</span>
+        <span class="upload-hint">Only .pdf files</span>
+        <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden />
+      </label>
+      <p class="file-info" id="fileInfo" hidden>
+        <span id="fileName"></span>
+        <span class="file-meta" id="fileMeta"></span>
+      </p>
+    </section>
+
+    <section class="mode-section">
+      <h2 class="section-label">Compression mode</h2>
+      <label class="mode-option">
+        <input type="radio" name="mode" value="text" checked />
+        <span class="mode-card">
+          <span class="mode-title">Text-friendly ✨</span>
+          <span class="mode-desc">Keeps text sharp &amp; selectable</span>
+        </span>
+      </label>
+      <label class="mode-option">
+        <input type="radio" name="mode" value="image" />
+        <span class="mode-card">
+          <span class="mode-title">Max compression 🖼️</span>
+          <span class="mode-desc">Turns pages into images — smaller file</span>
+        </span>
+      </label>
+    </section>
+
+    <section class="quality-section" id="qualitySection" hidden>
+      <div class="quality-header">
+        <h2 class="section-label">JPEG quality</h2>
+        <span class="quality-value" id="qualityValue">70%</span>
+      </div>
+      <input
+        type="range"
+        id="qualitySlider"
+        min="10"
+        max="100"
+        value="70"
+        step="5"
+      />
+      <p class="quality-hint">Lower = smaller file, higher = sharper image</p>
+    </section>
+
+    <section class="preview-section">
+      <h2 class="section-label">Preview</h2>
+      <div class="preview-box" id="previewBox">
+        <p class="preview-placeholder" id="previewPlaceholder">
+          Upload a PDF to see a preview here
+        </p>
+        <canvas id="previewCanvas" hidden></canvas>
+      </div>
+    </section>
+
+    <button type="button" class="btn-primary" id="compressBtn" disabled>
+      Compress &amp; Download
+    </button>
+
+    <p class="status" id="status" role="status">Ready — pick a PDF to start</p>
+
+    <script src="popup.js"></script>
   </body>
 </html>
