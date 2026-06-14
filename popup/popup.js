@@ -150,8 +150,13 @@ function hidePasswordPrompt() {
   passwordCallback = null;
 }
 
+function cloneBytes(bytes) {
+  if (bytes instanceof Uint8Array) return bytes.slice();
+  return new Uint8Array(bytes).slice();
+}
+
 async function loadPdfJs(bytes, password) {
-  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const data = cloneBytes(bytes);
   return pdfjsLib.getDocument({
     data,
     password: password || undefined,
@@ -159,7 +164,7 @@ async function loadPdfJs(bytes, password) {
 }
 
 async function loadPdfLib(bytes, password) {
-  return PDFDocument.load(bytes, {
+  return PDFDocument.load(cloneBytes(bytes), {
     password: password || undefined,
     ignoreEncryption: !password,
     updateMetadata: false,
@@ -334,8 +339,9 @@ async function refreshEstimate() {
 }
 
 async function openSinglePdf(file, password) {
-  fileBytes = await file.arrayBuffer();
-  pdfDoc = await loadPdfJs(fileBytes, password);
+  const buffer = await file.arrayBuffer();
+  fileBytes = new Uint8Array(buffer).slice();
+  pdfDoc = await loadPdfJs(fileBytes.slice(), password);
   pageCount = pdfDoc.numPages;
   await analyzePages(pdfDoc);
 }
@@ -442,12 +448,13 @@ async function addMergeFile(file, password = pdfPassword) {
   if (!isPdfFile(file)) return;
 
   try {
-    const bytes = await file.arrayBuffer();
-    const doc = await loadPdfJs(bytes, password);
+    const buffer = await file.arrayBuffer();
+    const bytesCopy = new Uint8Array(buffer).slice();
+    const doc = await loadPdfJs(bytesCopy.slice(), password);
     mergeItems.push({
       id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       file,
-      bytes,
+      bytes: bytesCopy,
       name: file.name,
       size: file.size,
       pageCount: doc.numPages,
