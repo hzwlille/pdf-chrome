@@ -171,6 +171,33 @@ Quality floors: JPEG ≥ 55%, render scale ≥ 0.85× so output never looks too 
 - [ ] Commit and push to `main`
 - [ ] Reload extension locally before sharing
 
+## Chrome Web Store
+
+Ready-to-publish assets and docs:
+
+| Path | Purpose |
+|------|---------|
+| [`store/PUBLISHING.md`](store/PUBLISHING.md) | Step-by-step submit checklist |
+| [`store/LISTING.md`](store/LISTING.md) | Copy-paste store description & privacy answers |
+| [`docs/privacy-policy.html`](docs/privacy-policy.html) | Privacy policy (required URL for listing) |
+| [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Bundled library licenses |
+
+### Build the upload ZIP
+
+```bash
+npm run package:store
+```
+
+Creates `dist/smart-alanni-pdf-tools-v<version>.zip` — upload this to the [Developer Dashboard](https://chrome.google.com/webstore/devconsole).
+
+### Store promo assets
+
+```bash
+npm run store:assets   # store/promo-440.png
+```
+
+Add screenshots to `store/screenshots/` before submitting (see `store/LISTING.md`).
+
 ## Troubleshooting
 
 | Problem | Fix |

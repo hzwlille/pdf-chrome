@@ -1,8 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Smart Alanni PDF Tools",
-  "version": "0.6.3",
-  "description": "Cute PDF tools for Alanni — compress, merge, split, and more.",
+  "short_name": "Alanni PDF",
+  "version": "1.0.0",
+  "description": "Compress, merge, and split PDFs locally in your browser. Private, fast, no upload.",
+  "author": "hzwlille",
   "action": {
     "default_popup": "popup/popup.html",
     "default_title": "Smart Alanni PDF Tools"
@@ -12,10 +14,12 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
+  "permissions": ["storage"],
   "web_accessible_resources": [
     {
       "resources": ["lib/pdf.worker.min.js"],
-      "matches": ["<all_urls>"]
+      "matches": ["<all_urls>"],
+      "use_dynamic_url": false
     }
   ]
 }
