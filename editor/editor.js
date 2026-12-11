@@ -11,6 +11,7 @@ const DEFAULT_THEME = 'pink';
 const DB_NAME = 'alanni-pdf';
 const STORE = 'handoff';
 const HANDOFF_KEY = 'current';
+const SESSION_KEY = 'session';
 const TEXT_SIZE = 16;
 const MAX_CANVAS_SIDE = 4096;
 
@@ -211,6 +212,7 @@ function pushHistory() {
   if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
   redoStack.length = 0;
   updateHistoryButtons();
+  scheduleSessionSave();
 }
 
 async function applySnapshot(state) {
@@ -242,6 +244,7 @@ async function applySnapshot(state) {
   } finally {
     applyingHistory = false;
     updateHistoryButtons();
+    scheduleSessionSave();
   }
 }
 
@@ -528,19 +531,161 @@ function openDb() {
   });
 }
 
-async function takeHandoff() {
-  const db = await openDb();
+function idbRequest(req) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    const store = tx.objectStore(STORE);
-    const get = store.get(HANDOFF_KEY);
-    get.onsuccess = () => {
-      const value = get.result || null;
-      if (value) store.delete(HANDOFF_KEY);
-      resolve(value);
-    };
-    get.onerror = () => reject(get.error);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
   });
+}
+
+async function idbGet(key) {
+  const db = await openDb();
+  return idbRequest(db.transaction(STORE, 'readonly').objectStore(STORE).get(key));
+}
+
+async function idbPut(key, value) {
+  const db = await openDb();
+  const tx = db.transaction(STORE, 'readwrite');
+  tx.objectStore(STORE).put(value, key);
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function idbDelete(key) {
+  const db = await openDb();
+  const tx = db.transaction(STORE, 'readwrite');
+  tx.objectStore(STORE).delete(key);
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function takeHandoff() {
+  const value = (await idbGet(HANDOFF_KEY)) || null;
+  if (value) await idbDelete(HANDOFF_KEY);
+  return value;
+}
+
+function serializeSession() {
+  if (!fileBytes?.length) return null;
+  return {
+    bytes: fileBytes.slice(),
+    password: pdfPassword || '',
+    name: fileName || 'document.pdf',
+    activePage,
+    nextId,
+    userZoom,
+    pages: pages.map((page) => ({
+      id: page.id,
+      sourceIndex: page.sourceIndex,
+      rotation: page.rotation,
+      imagesReady: !!page.imagesReady,
+    })),
+    marks: marks.map((mark) => ({
+      ...mark,
+      bytes: mark.bytes ? mark.bytes.slice() : undefined,
+    })),
+    runs: runs.map((run) => ({ ...run })),
+    pageImages: pageImages.map((img) => ({
+      ...img,
+      bytes: img.bytes ? img.bytes.slice() : undefined,
+    })),
+  };
+}
+
+async function saveSession() {
+  const data = serializeSession();
+  if (!data) {
+    await idbDelete(SESSION_KEY);
+    return;
+  }
+  await idbPut(SESSION_KEY, data);
+}
+
+let sessionSaveTimer = 0;
+function scheduleSessionSave() {
+  window.clearTimeout(sessionSaveTimer);
+  sessionSaveTimer = window.setTimeout(() => {
+    saveSession().catch((err) => console.warn('Could not persist editor session', err));
+  }, 450);
+}
+
+async function clearSession() {
+  window.clearTimeout(sessionSaveTimer);
+  await idbDelete(SESSION_KEY);
+}
+
+async function rehydrateRunFonts() {
+  if (!pdfDoc || !runs.length) return;
+  const byPage = new Map();
+  runs.forEach((run) => {
+    if (!run.fontName) return;
+    if (!byPage.has(run.pageId)) byPage.set(run.pageId, new Set());
+    byPage.get(run.pageId).add(run.fontName);
+  });
+  for (const [pageId, names] of byPage) {
+    const meta = pages.find((page) => page.id === pageId);
+    if (!meta) continue;
+    const page = await pdfDoc.getPage(meta.sourceIndex + 1);
+    for (const fontName of names) {
+      const info = await describeFont(page, fontName, null);
+      runs.forEach((run) => {
+        if (run.pageId !== pageId || run.fontName !== fontName) return;
+        run.cssFamily = info.cssFamily;
+        run.faceLocked = !!info.faceLocked;
+        if (run.faceLocked && !run.userFamily) {
+          run.fontWeight = '400';
+          run.fontStyle = 'normal';
+        }
+      });
+    }
+  }
+}
+
+async function restoreSession(session) {
+  if (!session?.bytes) return false;
+  await loadDocument(session.bytes, session.password || '', session.name || 'document.pdf', {
+    preserveEdits: true,
+  });
+  if (!pdfDoc) return false;
+  pages = (session.pages || pages).map((page) => ({ ...page }));
+  marks = (session.marks || []).map((mark) => ({
+    ...mark,
+    bytes: mark.bytes ? mark.bytes.slice() : undefined,
+  }));
+  runs = (session.runs || []).map((run) => ({ ...run }));
+  pageImages = (session.pageImages || []).map((img) => ({
+    ...img,
+    bytes: img.bytes ? img.bytes.slice() : undefined,
+  }));
+  pages.forEach((page) => {
+    if (pageImages.some((img) => img.pageId === page.id)) page.imagesReady = true;
+  });
+  activePage = Math.min(
+    Math.max(0, session.activePage || 0),
+    Math.max(0, pages.length - 1)
+  );
+  if (session.nextId) nextId = Math.max(nextId, session.nextId);
+  if (session.userZoom) {
+    userZoom = session.userZoom;
+    const zoomLabel = document.getElementById('zoomLabel');
+    if (zoomLabel) zoomLabel.textContent = `${Math.round(userZoom * 100)}%`;
+  }
+  selectedMarkId = null;
+  selectedPageImageId = null;
+  selectedRunId = null;
+  undoStack.length = 0;
+  redoStack.length = 0;
+  updateHistoryButtons();
+  await rehydrateRunFonts();
+  updatePageButtons();
+  await renderThumbs();
+  await renderActive();
+  scheduleSessionSave();
+  return true;
 }
 
 function downloadBlob(blob, filename) {
@@ -827,7 +972,7 @@ function clearDocument() {
   showWorkspace(false);
 }
 
-async function loadDocument(bytes, password, name) {
+async function loadDocument(bytes, password, name, options = {}) {
   setStatus('Loading PDF…', 'processing');
   try {
     const data = cloneBytes(bytes);
@@ -856,8 +1001,11 @@ async function loadDocument(bytes, password, name) {
     await loadPdfFontBytes(fileBytes);
     showPassword(false);
     showWorkspace(true);
-    await renderThumbs();
-    await renderActive();
+    if (!options.preserveEdits) {
+      await renderThumbs();
+      await renderActive();
+      await saveSession();
+    }
     setStatus('');
   } catch (err) {
     pending = { bytes: cloneBytes(bytes), name: name || 'document.pdf' };
@@ -3284,12 +3432,29 @@ document.getElementById('signUse').addEventListener('click', async () => {
 
 initTheme();
 
+window.addEventListener('pagehide', () => {
+  if (!fileBytes?.length) return;
+  // Best-effort flush before the tab goes away (refresh/close).
+  saveSession().catch(() => {});
+});
+
 takeHandoff()
-  .then((handoff) => {
-    if (!handoff?.bytes) return;
-    return loadDocument(handoff.bytes, handoff.password || '', handoff.name || 'document.pdf');
+  .then(async (handoff) => {
+    if (handoff?.bytes) {
+      await loadDocument(
+        handoff.bytes,
+        handoff.password || '',
+        handoff.name || 'document.pdf'
+      );
+      return;
+    }
+    const session = await idbGet(SESSION_KEY);
+    if (session?.bytes) {
+      const ok = await restoreSession(session);
+      if (ok) setStatus('Restored previous PDF', 'success');
+    }
   })
   .catch((err) => {
     console.error(err);
-    setStatus('Could not open the PDF from the popup', 'error');
+    setStatus('Could not open the saved PDF', 'error');
   });
