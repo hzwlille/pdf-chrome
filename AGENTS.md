@@ -35,8 +35,9 @@ No build step for app code: edit files, reload the extension.
 ## Editor rules
 
 - Stack: **pdf.js** (render + text metrics) + **pdf-lib** (export). Do not casually add MuPDF/AGPL or commercial SDKs without an **explicit product decision**.
-- Editing existing text must **cover/obscure original glyphs** so old words are not visible under the new text (UI: `placeRunCover` / `.run-cover`; export: white rect then `drawText`).
-- Prefer matching original font/color when editing runs; added text is Latin/Helvetica-limited.
+- Editing existing text must **cover/obscure original glyphs** so old words are not visible under the new text (UI: `placeRunCover` / `.run-cover`; export: white rect then redraw).
+- Prefer matching original font/color when editing runs. Many PDFs use subset fonts that pdf-lib cannot re-embed; export may **rasterize** the FontFace instead. Added text is Latin/Helvetica-limited.
+- Empty or newline-only edits must not crash Download — cover the old line and skip empty draw.
 - Scanned pages have no editable text runs; last page cannot be deleted; original content stream is covered, not rewritten.
 
 ## Store / release pointers

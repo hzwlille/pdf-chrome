@@ -1,10 +1,10 @@
-/* global pdfjsLib, PDFLib */
+/* global pdfjsLib, PDFLib, fontkit */
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL(
   'lib/pdf.worker.min.js'
 );
 
-const { PDFDocument, StandardFonts, rgb, degrees } = PDFLib;
+const { PDFDocument, StandardFonts, rgb, degrees, PDFName, decodePDFRawStream } = PDFLib;
 
 const THEME_STORAGE_KEY = 'alanniTheme';
 const DEFAULT_THEME = 'pink';
@@ -69,7 +69,98 @@ const HISTORY_LIMIT = 40;
 const urlCache = new Map();
 const thumbCache = new Map();
 const fontCache = new Map();
+/** BaseFont / short name → TTF bytes extracted from the open PDF */
+const pdfFontBytes = new Map();
 let measureCanvas = null;
+
+function fontLookupKey(name) {
+  return String(name || '')
+    .replace(/^.*\+/, '')
+    .replace(/[^a-z0-9]+/gi, '')
+    .toLowerCase();
+}
+
+function findPdfFontBytes(...names) {
+  for (const name of names) {
+    if (!name) continue;
+    const direct = pdfFontBytes.get(name) || pdfFontBytes.get(String(name).replace(/^\//, ''));
+    if (direct) return direct;
+    const key = fontLookupKey(name);
+    if (pdfFontBytes.has(key)) return pdfFontBytes.get(key);
+  }
+  return null;
+}
+
+function rememberPdfFont(name, bytes) {
+  if (!name || !bytes?.length) return;
+  const clean = String(name).replace(/^\//, '');
+  pdfFontBytes.set(clean, bytes);
+  pdfFontBytes.set(fontLookupKey(clean), bytes);
+}
+
+function pdfNameText(value) {
+  if (!value) return '';
+  if (typeof value.decodeText === 'function') return value.decodeText();
+  return String(value).replace(/^\//, '');
+}
+
+function takeFontFileBytes(desc) {
+  if (!desc) return null;
+  for (const ff of ['FontFile2', 'FontFile3', 'FontFile']) {
+    const stream = desc.lookup(PDFName.of(ff));
+    if (!stream) continue;
+    try {
+      return decodePDFRawStream(stream).decode();
+    } catch (err) {
+      /* try next stream */
+    }
+  }
+  return null;
+}
+
+async function loadPdfFontBytes(bytes) {
+  pdfFontBytes.clear();
+  try {
+    const src = await PDFDocument.load(cloneBytes(bytes), {
+      password: pdfPassword || undefined,
+      ignoreEncryption: !pdfPassword,
+      updateMetadata: false,
+    });
+    for (const page of src.getPages()) {
+      const resources = page.node.Resources();
+      const fonts = resources?.lookup?.(PDFName.of('Font'));
+      if (!fonts?.dict) continue;
+      for (const [, ref] of fonts.dict.entries()) {
+        const font = src.context.lookup(ref);
+        if (!font) continue;
+        const baseFont = pdfNameText(font.get(PDFName.of('BaseFont')));
+        let fileBytes = takeFontFileBytes(font.lookup(PDFName.of('FontDescriptor')));
+        let childBase = '';
+        if (!fileBytes) {
+          const descendants = font.lookup(PDFName.of('DescendantFonts'));
+          const arr = descendants?.asArray ? descendants.asArray() : [];
+          const child = arr[0] ? src.context.lookup(arr[0]) : null;
+          if (child) {
+            childBase = pdfNameText(child.get(PDFName.of('BaseFont')));
+            fileBytes = takeFontFileBytes(child.lookup(PDFName.of('FontDescriptor')));
+          }
+        }
+        if (!fileBytes) continue;
+        rememberPdfFont(baseFont, fileBytes);
+        rememberPdfFont(childBase, fileBytes);
+      }
+    }
+  } catch (err) {
+    console.warn('Could not extract PDF fonts', err);
+  }
+}
+
+function runPlainText(text) {
+  return String(text || '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[\u200b\ufeff]/g, '')
+    .replace(/[\r\n]+/g, '');
+}
 
 function uid() {
   nextId += 1;
@@ -398,6 +489,7 @@ function clearDocument() {
     if (info.face) document.fonts.delete(info.face);
   });
   fontCache.clear();
+  pdfFontBytes.clear();
   updateHistoryButtons();
   showWorkspace(false);
 }
@@ -426,6 +518,7 @@ async function loadDocument(bytes, password, name) {
     }));
     marks = [];
     activePage = 0;
+    await loadPdfFontBytes(fileBytes);
     showPassword(false);
     showWorkspace(true);
     await renderThumbs();
@@ -839,9 +932,11 @@ async function describeFont(page, fontName, style) {
   } catch (err) {
     loadedName = '';
   }
+  if (!bytes?.length) bytes = findPdfFontBytes(baseName, loadedName, fontName);
   const fallbackFamily = cssFamilyFor(baseName, style?.fontFamily);
   let cssFamily = fallbackFamily;
   let face = null;
+  let faceLocked = false;
   const already = loadedName
     ? [...document.fonts].find(
         (item) => item.family.replace(/"/g, '') === loadedName && item.status === 'loaded'
@@ -852,24 +947,30 @@ async function describeFont(page, fontName, style) {
       if (already) {
         face = already;
       } else {
+        // Face already encodes bold/italic; register as normal weight to avoid double-bold.
         face = new FontFace(loadedName || `Alanni${fontName}`, bytes, {
-          weight: bold ? '700' : '400',
-          style: italic ? 'italic' : 'normal',
+          weight: '400',
+          style: 'normal',
         });
         await face.load();
         document.fonts.add(face);
       }
       cssFamily = `"${face.family.replace(/"/g, '')}", ${fallbackFamily}`;
+      faceLocked = true;
     } catch (err) {
       face = null;
       cssFamily = fallbackFamily;
+      faceLocked = false;
     }
   }
   const info = {
     cssFamily,
+    baseName,
     standard: standardFontFor(baseName, bold, italic),
-    fontWeight: bold ? '700' : '400',
-    fontStyle: italic ? 'italic' : 'normal',
+    // When a PDF FontFace is used, weight/style stay normal — the face is already bold/italic.
+    fontWeight: faceLocked ? '400' : bold ? '700' : '400',
+    fontStyle: faceLocked ? 'normal' : italic ? 'italic' : 'normal',
+    faceLocked,
     bytes,
     face,
   };
@@ -951,9 +1052,11 @@ async function ensureRuns(meta) {
       dirX: transform[0] / length,
       dirY: transform[1] / length,
       fontName,
+      baseName: info.baseName || '',
       cssFamily: info.cssFamily,
       fontWeight: info.fontWeight,
       fontStyle: info.fontStyle,
+      faceLocked: !!info.faceLocked,
       standard: info.standard,
       color: color.css,
       colorRgb: color.rgb,
@@ -1013,9 +1116,18 @@ function layoutRun(el, run) {
   el.style.paddingTop = `${pad}px`;
   el.style.height = `${ascent + descent + pad * 2}px`;
   el.style.paddingBottom = `${pad}px`;
-  el.style.minWidth = `${Math.max(8, run.pdfWidth * currentViewport.scale)}px`;
+  const originWidthPx = Math.max(8, (run.originWidth ?? run.pdfWidth) * currentViewport.scale);
+  el.style.minWidth = `${originWidthPx}px`;
   el.style.transformOrigin = `${0}px ${ascent + pad}px`;
-  el.style.transform = Math.abs(angle) > 0.4 ? `rotate(${angle}deg)` : 'none';
+  const transforms = [];
+  if (runChanged(run) && run.faceLocked) {
+    const natural = Math.max(1, ctx.measureText(run.text || run.original || ' ').width);
+    if (natural < originWidthPx * 1.05) {
+      transforms.push(`scaleX(${Math.min(1.2, originWidthPx / natural)})`);
+    }
+  }
+  if (Math.abs(angle) > 0.4) transforms.push(`rotate(${angle}deg)`);
+  el.style.transform = transforms.length ? transforms.join(' ') : 'none';
   const originX = run.originX ?? run.pdfX;
   const originY = run.originY ?? run.pdfY;
   el.classList.toggle(
@@ -1123,12 +1235,16 @@ function renderRun(run) {
     if (event.key === 'Enter') event.preventDefault();
   });
   el.addEventListener('input', () => {
-    run.text = el.innerText.replace(/\u00a0/g, ' ');
+    run.text = runPlainText(el.innerText);
     el.classList.toggle('edited', runChanged(run));
     layoutRun(el, run);
   });
   el.addEventListener('blur', () => {
     textSessionRecorded = false;
+    run.text = runPlainText(el.innerText);
+    if (el.innerText !== run.text) el.textContent = run.text;
+    el.classList.toggle('edited', runChanged(run));
+    layoutRun(el, run);
   });
   layoutRun(el, run);
   return el;
@@ -1470,21 +1586,114 @@ function signPoint(event) {
   };
 }
 
-function fontSafe(font, text) {
+function fontSafe(font, text, { allowNewline = false } = {}) {
   let out = '';
-  for (const ch of text) {
-    if (ch === '\n') {
+  for (const ch of String(text || '')) {
+    if (ch === '\n' && allowNewline) {
       out += ch;
       continue;
     }
+    if (ch === '\r' || ch === '\n' || ch === '\u200b' || ch === '\ufeff') continue;
     try {
       font.encodeText(ch);
       out += ch;
     } catch (err) {
-      /* skip characters Helvetica cannot encode */
+      /* skip characters the font cannot encode */
     }
   }
   return out;
+}
+
+function textWidthSafe(font, text, size) {
+  const flat = fontSafe(font, text, { allowNewline: false });
+  if (!flat) return 0;
+  try {
+    return font.widthOfTextAtSize(flat, size);
+  } catch (err) {
+    return 0;
+  }
+}
+
+async function probeCustomFont(bytes, sample) {
+  if (!bytes?.length || !globalThis.fontkit) return false;
+  try {
+    const probe = await PDFDocument.create();
+    probe.registerFontkit(globalThis.fontkit);
+    const embedded = await probe.embedFont(bytes, { subset: false });
+    embedded.widthOfTextAtSize(sample || 'H', 12);
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+async function embedRunFont(out, run, fallback) {
+  const info = fontCache.get(run.fontName);
+  const bytes =
+    (info?.bytes && info.bytes.length && info.bytes) ||
+    findPdfFontBytes(run.baseName, info?.baseName, run.fontName);
+  if (bytes && (await probeCustomFont(bytes, runPlainText(run.text) || 'H'))) {
+    try {
+      out.registerFontkit(globalThis.fontkit);
+      try {
+        return await out.embedFont(bytes, { subset: true });
+      } catch (err) {
+        return await out.embedFont(bytes, { subset: false });
+      }
+    } catch (err) {
+      console.warn('Custom font embed failed, using standard font', run.baseName || run.fontName, err);
+    }
+  }
+  const standard = StandardFonts[run.standard] || StandardFonts.Helvetica;
+  if (standard === StandardFonts.Helvetica) return fallback;
+  return out.embedFont(standard);
+}
+
+async function rasterizeRunPng(run) {
+  const text = runPlainText(run.text);
+  if (!text) return null;
+  const dpr = 2;
+  const size = Math.max(1, run.fontSize * dpr);
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const weight = run.faceLocked ? '400' : run.fontWeight || '400';
+  const style = run.faceLocked ? 'normal' : run.fontStyle || 'normal';
+  const family = run.cssFamily || 'Helvetica, Arial, sans-serif';
+  ctx.font = `${style} ${weight} ${size}px ${family}`;
+  ctx.fontKerning = 'none';
+  const metrics = ctx.measureText(text);
+  const ascent = metrics.fontBoundingBoxAscent || size * 0.8;
+  const descent = metrics.fontBoundingBoxDescent || size * 0.2;
+  const pad = Math.max(2, size * 0.08);
+  const natural = Math.max(1, metrics.width);
+  const originPx = Math.max(0, (run.originWidth ?? run.pdfWidth ?? 0) * dpr);
+  // Subset FontFaces often measure narrower than the PDF advance; stretch mildly
+  // to the original slot when the edited string is not much longer.
+  let scaleX = 1;
+  if (originPx > 1 && natural < originPx * 1.05) {
+    scaleX = Math.min(1.2, originPx / natural);
+  }
+  const textWidth = natural * scaleX;
+  const width = Math.max(1, Math.ceil(textWidth + pad * 2));
+  const height = Math.max(1, Math.ceil(ascent + descent + pad * 2));
+  canvas.width = width;
+  canvas.height = height;
+  ctx.font = `${style} ${weight} ${size}px ${family}`;
+  ctx.fontKerning = 'none';
+  ctx.fillStyle = run.color || '#111';
+  ctx.textBaseline = 'alphabetic';
+  ctx.setTransform(scaleX, 0, 0, 1, pad, 0);
+  ctx.fillText(text, 0, ascent + pad);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) return null;
+  const buffer = new Uint8Array(await blob.arrayBuffer());
+  return {
+    bytes: buffer,
+    width: width / dpr,
+    height: height / dpr,
+    baseline: (ascent + pad) / dpr,
+    pad: pad / dpr,
+  };
 }
 
 async function exportPdf() {
@@ -1498,24 +1707,15 @@ async function exportPdf() {
       updateMetadata: false,
     });
     const out = await PDFDocument.create();
+    if (globalThis.fontkit) out.registerFontkit(globalThis.fontkit);
     const font = await out.embedFont(StandardFonts.Helvetica);
     const embedded = new Map();
     const exportFonts = new Map();
 
     async function fontForRun(run) {
-      const key = run.fontName || run.standard || 'Helvetica';
+      const key = run.fontName || run.baseName || run.standard || 'Helvetica';
       if (exportFonts.has(key)) return exportFonts.get(key);
-      const info = fontCache.get(run.fontName);
-      let embeddedFont = font;
-      if (info?.bytes) {
-        try {
-          embeddedFont = await out.embedFont(info.bytes, { subset: true });
-        } catch (err) {
-          embeddedFont = await out.embedFont(StandardFonts[run.standard] || StandardFonts.Helvetica);
-        }
-      } else if (run.standard && run.standard !== 'Helvetica') {
-        embeddedFont = await out.embedFont(StandardFonts[run.standard] || StandardFonts.Helvetica);
-      }
+      const embeddedFont = await embedRunFont(out, run, font);
       exportFonts.set(key, embeddedFont);
       return embeddedFont;
     }
@@ -1543,32 +1743,70 @@ async function exportPdf() {
         const originX = run.originX ?? run.pdfX;
         const originY = run.originY ?? run.pdfY;
         const originSize = run.originSize ?? run.fontSize;
+        const originWidth = run.originWidth ?? run.pdfWidth ?? 0;
+        const dirX = run.dirX || 1;
+        const dirY = run.dirY || 0;
         const originStart = sourceToVisual(view, originX, originY);
         const originEnd = sourceToVisual(
           view,
-          originX + run.dirX * run.pdfWidth,
-          originY + run.dirY * run.pdfWidth
+          originX + dirX * originWidth,
+          originY + dirY * originWidth
         );
-        const runFont = await fontForRun(run);
-        const safe = fontSafe(runFont, run.text || '');
-        const typedWidth = safe ? runFont.widthOfTextAtSize(safe, run.fontSize) : 0;
-        const coverWidth = Math.max(run.pdfWidth, typedWidth) + originSize * 0.2;
-        const cover = glyphCover(originStart, originEnd, Math.max(originSize, run.fontSize), coverWidth);
-        page.drawRectangle({
-          x: cover.x,
-          y: cover.y,
-          width: cover.width,
-          height: cover.height,
-          color: rgb(1, 1, 1),
-        });
-        if (safe) {
-          const start = sourceToVisual(view, run.pdfX, run.pdfY);
-          const end = sourceToVisual(
-            view,
-            run.pdfX + run.dirX * run.pdfWidth,
-            run.pdfY + run.dirY * run.pdfWidth
-          );
-          const angle = (Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI;
+        const plain = runPlainText(run.text);
+        let typedWidth = 0;
+        const raster =
+          plain && (run.faceLocked || findPdfFontBytes(run.baseName, run.fontName))
+            ? await rasterizeRunPng(run)
+            : null;
+        if (raster) typedWidth = Math.max(0, raster.width - raster.pad * 2);
+        let runFont = null;
+        let safe = '';
+        if (!raster && plain) {
+          runFont = await fontForRun(run);
+          safe = fontSafe(runFont, plain);
+          typedWidth = textWidthSafe(runFont, safe, run.fontSize);
+        }
+        const coverWidth = Math.max(originWidth, typedWidth) + originSize * 0.2;
+        const cover = glyphCover(
+          originStart,
+          originEnd,
+          Math.max(originSize, run.fontSize),
+          Math.max(1, coverWidth)
+        );
+        if (
+          Number.isFinite(cover.x) &&
+          Number.isFinite(cover.y) &&
+          Number.isFinite(cover.width) &&
+          Number.isFinite(cover.height) &&
+          cover.width > 0 &&
+          cover.height > 0
+        ) {
+          page.drawRectangle({
+            x: cover.x,
+            y: cover.y,
+            width: cover.width,
+            height: cover.height,
+            color: rgb(1, 1, 1),
+          });
+        }
+        const start = sourceToVisual(view, run.pdfX, run.pdfY);
+        const end = sourceToVisual(
+          view,
+          run.pdfX + dirX * Math.max(originWidth, typedWidth || originWidth),
+          run.pdfY + dirY * Math.max(originWidth, typedWidth || originWidth)
+        );
+        const angle = (Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI;
+        const rot = degrees(Number.isFinite(angle) ? angle : 0);
+        if (raster) {
+          const image = await out.embedPng(raster.bytes);
+          page.drawImage(image, {
+            x: start.x - raster.pad,
+            y: start.y - (raster.height - raster.baseline),
+            width: raster.width,
+            height: raster.height,
+            rotate: rot,
+          });
+        } else if (safe && runFont) {
           const [cr, cg, cb] = run.colorRgb || [0, 0, 0];
           page.drawText(safe, {
             x: start.x,
@@ -1576,7 +1814,7 @@ async function exportPdf() {
             size: run.fontSize,
             font: runFont,
             color: rgb(cr, cg, cb),
-            rotate: degrees(angle),
+            rotate: rot,
           });
         }
       }
@@ -1585,7 +1823,8 @@ async function exportPdf() {
       for (const mark of pageMarks) {
         const angle = degrees(-(mark.angle || 0));
         if (mark.type === 'text') {
-          const safe = fontSafe(font, mark.text || '');
+          const safe = fontSafe(font, mark.text || '', { allowNewline: true });
+          if (!safe.trim()) continue;
           const lines = safe.split('\n');
           const rad = ((mark.angle || 0) * Math.PI) / 180;
           lines.forEach((line, lineIndex) => {

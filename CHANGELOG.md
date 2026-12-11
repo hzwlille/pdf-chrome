@@ -4,6 +4,15 @@ Store review notes: copy the latest section into **Chrome Web Store → Package 
 
 Keep entries short and factual — reviewers compare this to the actual diff.
 
+## [1.1.2] — 2026-12-11
+
+Fix empty-text download crash and keep edited CV lines closer to the original face. No permission changes. No data collection changes.
+
+- Clearing a line (or leaving only a newline) no longer breaks Download
+- Empty overlays are skipped; the original letters are still covered when a line is cleared
+- Edited runs use the PDF’s FontFace for on-screen editing without synthetic bold
+- Export stamps edited runs via a FontFace raster when the embedded subset cannot be re-embedded with pdf-lib
+
 ## [1.1.1] — 2026-12-11
 
 Keep edited text as the only copy of those words. No permission changes. No data collection changes.

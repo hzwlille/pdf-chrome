@@ -160,7 +160,12 @@ function validateFiles(manifest) {
   }
 
   const editorHtml = readText('editor/editor.html');
-  for (const src of ['../lib/pdf.min.js', '../lib/pdf-lib.min.js', 'editor.js']) {
+  for (const src of [
+    '../lib/pdf.min.js',
+    '../lib/pdf-lib.min.js',
+    '../lib/fontkit.umd.min.js',
+    'editor.js',
+  ]) {
     if (!editorHtml.includes(src)) fail(`editor.html must load ${src}`);
   }
 
@@ -173,7 +178,7 @@ function validateFiles(manifest) {
 
   const libFiles = fs.readdirSync(path.join(ROOT, 'lib')).filter((f) => f.endsWith('.js'));
   const allowedLib = policy.allowed_war_resources
-    .concat(['pdf.min.js', 'pdf-lib.min.js', 'jszip.min.js'])
+    .concat(['pdf.min.js', 'pdf-lib.min.js', 'jszip.min.js', 'fontkit.umd.min.js'])
     .map((p) => p.replace('lib/', ''));
   for (const f of libFiles) {
     if (!allowedLib.includes(f)) fail(`Unexpected file in lib/: ${f} — remove before publish`);

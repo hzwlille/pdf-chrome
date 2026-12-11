@@ -27,6 +27,7 @@
     "lib/pdf.worker.min.js",
     "lib/pdf-lib.min.js",
     "lib/jszip.min.js",
+    "lib/fontkit.umd.min.js",
     "docs/privacy-policy.html",
     "THIRD_PARTY_NOTICES.md"
   ],
