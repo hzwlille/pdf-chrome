@@ -2277,16 +2277,69 @@ function finishHighlight(event) {
 }
 
 async function imageSize(bytes, mime) {
-  const blob = new Blob([bytes], { type: mime });
+  const blob = new Blob([bytes], { type: mime || 'image/png' });
   const bitmap = await createImageBitmap(blob);
   const size = { width: bitmap.width, height: bitmap.height };
   bitmap.close();
   return size;
 }
 
+/** Re-encode any clipboard/browser image as PNG so pdf-lib can always embed it. */
+async function normalizeImageToPng(bytes, mimeHint) {
+  const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  if (!raw.length) throw new Error('Image data is empty');
+  const hint = mimeHint || 'image/png';
+  const blob = new Blob([raw], { type: hint });
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(blob);
+  } catch (err) {
+    // Some pastes omit a reliable MIME type — retry as opaque bytes.
+    bitmap = await createImageBitmap(new Blob([raw]));
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, bitmap.width);
+    canvas.height = Math.max(1, bitmap.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0);
+    const out = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!out) throw new Error('Could not encode PNG');
+    return new Uint8Array(await out.arrayBuffer());
+  } finally {
+    bitmap.close?.();
+  }
+}
+
+async function embedPdfImage(out, bytes, mimeHint) {
+  const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  if (!raw.length) throw new Error('Image data is empty');
+  if (mimeHint === 'image/jpeg') {
+    try {
+      return await out.embedJpg(raw);
+    } catch (err) {
+      /* fall through to PNG normalize */
+    }
+  }
+  try {
+    return await out.embedPng(raw);
+  } catch (err) {
+    const png = await normalizeImageToPng(raw, mimeHint);
+    return out.embedPng(png);
+  }
+}
+
 async function placeImageBytes(bytes, mime, preferWidth) {
   if (!currentViewport) return;
-  const size = await imageSize(bytes, mime);
+  let pngBytes;
+  try {
+    pngBytes = await normalizeImageToPng(bytes, mime);
+  } catch (err) {
+    console.error(err);
+    setStatus('Could not read that image', 'error');
+    return;
+  }
+  const size = await imageSize(pngBytes, 'image/png');
   const visualW = currentViewport.width / currentViewport.scale;
   const visualH = currentViewport.height / currentViewport.scale;
   let width = Math.min(preferWidth, visualW * 0.55);
@@ -2305,8 +2358,8 @@ async function placeImageBytes(bytes, mime, preferWidth) {
     width,
     height,
     angle: 0,
-    bytes,
-    mime,
+    bytes: pngBytes,
+    mime: 'image/png',
   };
   marks.push(mark);
   selectedMarkId = mark.id;
@@ -2374,7 +2427,7 @@ async function pasteImageFromDataTransfer(data) {
     if (!item.type?.startsWith('image/')) continue;
     const file = item.getAsFile?.();
     if (!file) continue;
-    const mime = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+    const mime = file.type || item.type || 'image/png';
     const bytes = new Uint8Array(await file.arrayBuffer());
     await placeImageBytes(bytes, mime, 180);
     setStatus('Image pasted', 'success');
@@ -2382,10 +2435,9 @@ async function pasteImageFromDataTransfer(data) {
   }
   const files = data.files ? [...data.files] : [];
   for (const file of files) {
-    if (file.type !== 'image/png' && file.type !== 'image/jpeg') continue;
-    const mime = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+    if (!file.type?.startsWith('image/')) continue;
     const bytes = new Uint8Array(await file.arrayBuffer());
-    await placeImageBytes(bytes, mime, 180);
+    await placeImageBytes(bytes, file.type || 'image/png', 180);
     setStatus('Image pasted', 'success');
     return true;
   }
@@ -2715,10 +2767,7 @@ async function exportPdf() {
           rotate: oAngle,
         });
         if (!img.deleted && img.bytes) {
-          const embedded =
-            img.mime === 'image/jpeg'
-              ? await out.embedJpg(img.bytes)
-              : await out.embedPng(img.bytes);
+          const embedded = await embedPdfImage(out, img.bytes, img.mime);
           page.drawImage(embedded, {
             x: img.x,
             y: img.y,
@@ -2783,10 +2832,19 @@ async function exportPdf() {
             rotate: angle,
           });
         } else if (mark.type === 'image') {
-          const image =
-            mark.mime === 'image/jpeg'
-              ? await out.embedJpg(mark.bytes)
-              : await out.embedPng(mark.bytes);
+          if (!mark.bytes?.length) {
+            throw new Error('An image on this page has no data to save');
+          }
+          const image = await embedPdfImage(out, mark.bytes, mark.mime);
+          // Keep a PNG copy so a later save does not depend on clipboard MIME quirks.
+          if (mark.mime !== 'image/png') {
+            try {
+              mark.bytes = await normalizeImageToPng(mark.bytes, mark.mime);
+              mark.mime = 'image/png';
+            } catch (err) {
+              /* embedded already succeeded */
+            }
+          }
           page.drawImage(image, {
             x: mark.x,
             y: mark.y,
