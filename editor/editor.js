@@ -1426,10 +1426,14 @@ function layoutMark(el, mark) {
     return;
   }
 
+  const box = el.querySelector('.mark-box');
+  if (mark.type === 'image') {
+    layoutImageBox(box, mark);
+    return;
+  }
   const width = mark.width * currentViewport.scale;
   const height = mark.height * currentViewport.scale;
   const origin = visualToOverlay(mark.x, mark.y);
-  const box = el.querySelector('.mark-box');
   box.style.left = `${origin.x}px`;
   box.style.top = `${origin.y - height}px`;
   box.style.width = `${width}px`;
@@ -1481,17 +1485,8 @@ function layoutPageImage(el, img) {
   const changed = pageImageChanged(img);
   el.classList.toggle('changed', changed);
   el.classList.toggle('deleted', !!img.deleted);
-  const angle = img.angle || 0;
-  const width = img.width * currentViewport.scale;
-  const height = img.height * currentViewport.scale;
-  const origin = visualToOverlay(img.x, img.y);
   const box = el.querySelector('.page-image-box');
-  box.style.left = `${origin.x}px`;
-  box.style.top = `${origin.y - height}px`;
-  box.style.width = `${width}px`;
-  box.style.height = `${height}px`;
-  box.style.transformOrigin = '0 100%';
-  box.style.transform = Math.abs(angle) > 0.4 ? `rotate(${angle}deg)` : 'none';
+  layoutImageBox(box, img);
   const picture = el.querySelector('.page-image-preview');
   if (picture) picture.classList.toggle('ghost', !changed || !!img.deleted);
 
@@ -1525,7 +1520,7 @@ function renderPageImage(img) {
   el.classList.toggle('deleted', !!img.deleted);
   el.dataset.id = String(img.id);
   el.title =
-    'Drag to move · corners resize · top handle rotates (snaps 45°) · Shift = free · Delete removes';
+    'Drag to move · corners resize · top handle rotates around center · Delete removes';
 
   const box = document.createElement('div');
   box.className = 'page-image-box';
@@ -1554,7 +1549,8 @@ function renderPageImage(img) {
     const rotate = document.createElement('button');
     rotate.type = 'button';
     rotate.className = 'mark-rotate';
-    rotate.title = 'Drag to rotate · snaps to 45° / 90° / 180° · hold Shift for free angle';
+    rotate.title =
+      'Drag to rotate around center · any angle · snaps near 45°/90°/180° · Shift locks';
     box.appendChild(rotate);
     rotate.addEventListener('pointerdown', (event) => {
       if (!isPrimaryPointer(event)) return;
@@ -2304,7 +2300,8 @@ function renderMark(mark) {
       const rotate = document.createElement('button');
       rotate.type = 'button';
       rotate.className = 'mark-rotate';
-      rotate.title = 'Drag to rotate · snaps to 45° / 90° / 180° · hold Shift for free angle';
+      rotate.title =
+        'Drag to rotate around center · any angle · snaps near 45°/90°/180° · Shift locks';
       box.appendChild(rotate);
       rotate.addEventListener('pointerdown', (event) => {
         if (!isPrimaryPointer(event)) return;
@@ -2483,8 +2480,8 @@ function onPointerMove(event) {
     updateRotateAngleBadge(el, mark.angle || 0);
     setStatus(
       event.shiftKey
-        ? `Rotating ${formatAngleLabel(mark.angle)} (Shift: free)`
-        : `Rotating ${formatAngleLabel(mark.angle)} · snaps at 45°`,
+        ? `Rotating ${formatAngleLabel(mark.angle)} · Shift locks 45°`
+        : `Rotating ${formatAngleLabel(mark.angle)} · near 45°/90° snaps`,
       'success'
     );
     return;
@@ -2664,12 +2661,19 @@ function normalizeAngle(deg) {
   return ((deg % 360) + 360) % 360;
 }
 
-function snapImageAngle(deg, fine) {
-  // Default: snap to 0/45/90/135/180… Hold Shift for free angle.
-  if (fine) return normalizeAngle(deg);
-  return normalizeAngle(Math.round(deg / 45) * 45);
+function snapImageAngle(deg, forceSnap) {
+  // Free angles by default; magnetize near 0/45/90/… Shift locks to those.
+  const normalized = normalizeAngle(deg);
+  const snapped = normalizeAngle(Math.round(deg / 45) * 45);
+  if (forceSnap) return snapped;
+  const delta = Math.min(
+    Math.abs(normalized - snapped),
+    360 - Math.abs(normalized - snapped)
+  );
+  return delta <= 7 ? snapped : normalized;
 }
 
+/** CSS angle is clockwise; map bottom-left (x,y) ↔ image center in visual space. */
 function imageCenterVisual(mark) {
   const rad = ((mark.angle || 0) * Math.PI) / 180;
   const cos = Math.cos(rad);
@@ -2677,8 +2681,8 @@ function imageCenterVisual(mark) {
   const hx = mark.width / 2;
   const hy = mark.height / 2;
   return {
-    x: mark.x + hx * cos - hy * sin,
-    y: mark.y + hx * sin + hy * cos,
+    x: mark.x + hx * cos + hy * sin,
+    y: mark.y - hx * sin + hy * cos,
   };
 }
 
@@ -2690,8 +2694,23 @@ function applyImageAngleAtCenter(mark, angleDeg, cx, cy) {
   const hx = mark.width / 2;
   const hy = mark.height / 2;
   mark.angle = angle;
-  mark.x = cx - hx * cos + hy * sin;
-  mark.y = cy - hx * sin - hy * cos;
+  mark.x = cx - hx * cos - hy * sin;
+  mark.y = cy + hx * sin - hy * cos;
+}
+
+function layoutImageBox(box, mark) {
+  if (!currentViewport || !box) return;
+  const angle = mark.angle || 0;
+  const width = mark.width * currentViewport.scale;
+  const height = mark.height * currentViewport.scale;
+  const center = imageCenterVisual(mark);
+  const origin = visualToOverlay(center.x, center.y);
+  box.style.left = `${origin.x - width / 2}px`;
+  box.style.top = `${origin.y - height / 2}px`;
+  box.style.width = `${width}px`;
+  box.style.height = `${height}px`;
+  box.style.transformOrigin = '50% 50%';
+  box.style.transform = Math.abs(angle) > 0.05 ? `rotate(${angle}deg)` : 'none';
 }
 
 function formatAngleLabel(deg) {
