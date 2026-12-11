@@ -553,6 +553,55 @@ label {
   pointer-events: none;
 }
 
+.page-image {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.page-image-box {
+  position: absolute;
+  pointer-events: auto;
+  cursor: move;
+  box-sizing: border-box;
+}
+
+.page-image:hover .page-image-box,
+.page-image.selected .page-image-box {
+  outline: 1px dashed var(--accent-strong);
+}
+
+.page-image.selected .mark-scale,
+.page-image.selected .mark-remove,
+.page-image:hover .mark-remove {
+  display: block;
+}
+
+.page-image-preview {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  object-fit: fill;
+}
+
+.page-image-preview.ghost {
+  opacity: 0;
+}
+
+.page-image-cover {
+  position: absolute;
+  z-index: 0;
+  background: #fff;
+  pointer-events: none;
+}
+
+.page-image.deleted .page-image-box {
+  outline: 1px dashed var(--accent-strong);
+  background: transparent;
+}
+
 .history-controls,
 .style-controls {
   display: flex;

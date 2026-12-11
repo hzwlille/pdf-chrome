@@ -44,11 +44,13 @@ let pdfDoc = null;
 let pages = [];
 let marks = [];
 let runs = [];
+let pageImages = [];
 let activePage = 0;
 let userZoom = 1;
 let tool = 'select';
 let selectedMarkId = null;
 let selectedRunId = null;
+let selectedPageImageId = null;
 let nextId = 1;
 let currentViewport = null;
 let renderTask = null;
@@ -181,8 +183,13 @@ function captureState() {
       bytes: mark.bytes ? mark.bytes.slice() : undefined,
     })),
     runs: runs.map((run) => ({ ...run })),
+    pageImages: pageImages.map((img) => ({
+      ...img,
+      bytes: img.bytes ? img.bytes.slice() : undefined,
+    })),
     activePage,
     selectedMarkId,
+    selectedPageImageId,
     nextId,
   };
 }
@@ -216,8 +223,13 @@ async function applySnapshot(state) {
       bytes: mark.bytes ? mark.bytes.slice() : undefined,
     }));
     runs = state.runs.map((run) => ({ ...run }));
+    pageImages = (state.pageImages || []).map((img) => ({
+      ...img,
+      bytes: img.bytes ? img.bytes.slice() : undefined,
+    }));
     activePage = state.activePage;
     selectedMarkId = state.selectedMarkId;
+    selectedPageImageId = state.selectedPageImageId ?? null;
     nextId = state.nextId;
     clearUrlCache();
     updatePageButtons();
@@ -554,7 +566,7 @@ function clearUrlCache() {
 
 function markUrl(mark) {
   if (!urlCache.has(mark.id)) {
-    const blob = new Blob([mark.bytes], { type: mark.mime });
+    const blob = new Blob([mark.bytes], { type: mark.mime || 'image/png' });
     urlCache.set(mark.id, URL.createObjectURL(blob));
   }
   return urlCache.get(mark.id);
@@ -566,6 +578,152 @@ function revokeMarkUrl(id) {
     URL.revokeObjectURL(url);
     urlCache.delete(id);
   }
+}
+
+function pageImageChanged(img) {
+  if (!img || img.deleted) return true;
+  return (
+    Math.abs(img.x - img.originX) > 0.4 ||
+    Math.abs(img.y - img.originY) > 0.4 ||
+    Math.abs(img.width - img.originWidth) > 0.4 ||
+    Math.abs(img.height - img.originHeight) > 0.4 ||
+    Math.abs((img.angle || 0) - (img.originAngle || 0)) > 0.4
+  );
+}
+
+function multiplyCtm(m, n) {
+  return [
+    m[0] * n[0] + m[2] * n[1],
+    m[1] * n[0] + m[3] * n[1],
+    m[0] * n[2] + m[2] * n[3],
+    m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4],
+    m[1] * n[4] + m[3] * n[5] + m[5],
+  ];
+}
+
+async function pdfImageToPngBytes(img) {
+  if (!img || !(img.width > 0) || !(img.height > 0)) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext('2d');
+  if (img.bitmap) {
+    ctx.drawImage(img.bitmap, 0, 0);
+  } else if (img.data) {
+    const rgba = new Uint8ClampedArray(img.width * img.height * 4);
+    const src = img.data;
+    const kind = img.kind;
+    if (kind === 3 || src.length >= img.width * img.height * 4) {
+      rgba.set(src.subarray(0, img.width * img.height * 4));
+    } else if (kind === 2 || src.length >= img.width * img.height * 3) {
+      for (let i = 0, p = 0; i < img.width * img.height; i += 1, p += 3) {
+        const o = i * 4;
+        rgba[o] = src[p];
+        rgba[o + 1] = src[p + 1];
+        rgba[o + 2] = src[p + 2];
+        rgba[o + 3] = 255;
+      }
+    } else if (kind === 1) {
+      // 1bpp packed — uncommon for photos; skip rather than mis-decode.
+      return null;
+    } else {
+      return null;
+    }
+    ctx.putImageData(new ImageData(rgba, img.width, img.height), 0, 0);
+  } else {
+    return null;
+  }
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) return null;
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+function readPdfJsImage(page, nameOrObj) {
+  if (!nameOrObj) return null;
+  if (typeof nameOrObj === 'object' && nameOrObj.width) return nameOrObj;
+  try {
+    const fromPage = page.objs.get(nameOrObj);
+    if (fromPage) return fromPage;
+  } catch (err) {
+    /* ignore */
+  }
+  try {
+    const fromCommon = page.commonObjs.get(nameOrObj);
+    if (fromCommon) return fromCommon;
+  } catch (err) {
+    /* ignore */
+  }
+  return null;
+}
+
+async function ensurePageImages(meta) {
+  if (!meta || meta.imagesReady) return;
+  meta.imagesReady = true;
+  const page = await pdfDoc.getPage(meta.sourceIndex + 1);
+  const view = await scale1Viewport(meta);
+  const op = await page.getOperatorList();
+  const OPS = pdfjsLib.OPS || {};
+  const TRANSFORM = OPS.transform ?? 12;
+  const SAVE = OPS.save ?? 10;
+  const RESTORE = OPS.restore ?? 11;
+  const PAINT_IMAGE = OPS.paintImageXObject ?? 85;
+  const PAINT_INLINE = OPS.paintInlineImageXObject ?? 86;
+  let ctm = [1, 0, 0, 1, 0, 0];
+  const stack = [];
+  const found = [];
+
+  for (let i = 0; i < op.fnArray.length; i += 1) {
+    const fn = op.fnArray[i];
+    const arg = op.argsArray[i];
+    if (fn === SAVE) {
+      stack.push(ctm.slice());
+    } else if (fn === RESTORE) {
+      ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+    } else if (fn === TRANSFORM && arg) {
+      ctm = multiplyCtm(ctm, arg);
+    } else if (fn === PAINT_IMAGE || fn === PAINT_INLINE) {
+      const raw = fn === PAINT_INLINE ? arg?.[0] : readPdfJsImage(page, arg?.[0]);
+      if (!raw) continue;
+      const bytes = await pdfImageToPngBytes(raw);
+      if (!bytes) continue;
+      const [a, b, c, d, e, f] = ctm;
+      const bl = sourceToVisual(view, e, f);
+      const br = sourceToVisual(view, a + e, b + f);
+      const tl = sourceToVisual(view, c + e, d + f);
+      const width = Math.hypot(br.x - bl.x, br.y - bl.y);
+      const height = Math.hypot(tl.x - bl.x, tl.y - bl.y);
+      if (!(width >= 24 && height >= 24)) continue;
+      const angle = (Math.atan2(br.y - bl.y, br.x - bl.x) * 180) / Math.PI;
+      const next = {
+        id: uid(),
+        pageId: meta.id,
+        x: bl.x,
+        y: bl.y,
+        width,
+        height,
+        angle,
+        originX: bl.x,
+        originY: bl.y,
+        originWidth: width,
+        originHeight: height,
+        originAngle: angle,
+        bytes,
+        mime: 'image/png',
+        deleted: false,
+      };
+      const dup = found.some(
+        (other) =>
+          Math.abs(other.originX - next.originX) < 1 &&
+          Math.abs(other.originY - next.originY) < 1 &&
+          Math.abs(other.originWidth - next.originWidth) < 1 &&
+          Math.abs(other.originHeight - next.originHeight) < 1
+      );
+      if (!dup) found.push(next);
+    }
+  }
+
+  pageImages.push(...found);
 }
 
 function showWorkspace(hasDoc) {
@@ -639,8 +797,10 @@ function clearDocument() {
   pages = [];
   marks = [];
   runs = [];
+  pageImages = [];
   activePage = 0;
   selectedMarkId = null;
+  selectedPageImageId = null;
   currentViewport = null;
   fileBytes = null;
   thumbs.innerHTML = '';
@@ -682,6 +842,8 @@ async function loadDocument(bytes, password, name) {
       rotation: 0,
     }));
     marks = [];
+    pageImages = [];
+    selectedPageImageId = null;
     activePage = 0;
     await loadPdfFontBytes(fileBytes);
     showPassword(false);
@@ -756,6 +918,8 @@ async function renderActive() {
   if (gen !== renderGen) return;
   currentViewport = viewport;
   await ensureRuns(meta);
+  if (gen !== renderGen) return;
+  await ensurePageImages(meta);
   if (gen !== renderGen) return;
   paintMarks();
 }
@@ -883,6 +1047,25 @@ async function rotateActive() {
     mark.y = vis.y;
     mark.angle = ((mark.angle || 0) + 90) % 360;
   });
+  pageImages.forEach((img) => {
+    if (img.pageId !== meta.id) return;
+    const src = visualToSource(oldVp, img.x, img.y);
+    const vis = sourceToVisual(newVp, src.x, src.y);
+    img.x = vis.x;
+    img.y = vis.y;
+    img.angle = ((img.angle || 0) + 90) % 360;
+    const oSrc = visualToSource(oldVp, img.originX, img.originY);
+    const oVis = sourceToVisual(newVp, oSrc.x, oSrc.y);
+    img.originX = oVis.x;
+    img.originY = oVis.y;
+    img.originAngle = ((img.originAngle || 0) + 90) % 360;
+    const swapped = img.width;
+    img.width = img.height;
+    img.height = swapped;
+    const oSwap = img.originWidth;
+    img.originWidth = img.originHeight;
+    img.originHeight = oSwap;
+  });
   renderThumbs();
   await renderActive();
 }
@@ -901,6 +1084,7 @@ async function duplicateActive() {
   const src = pages[index];
   if (!src) return;
   await ensureRuns(src);
+  await ensurePageImages(src);
   pushHistory();
   const newPage = {
     id: uid(),
@@ -912,6 +1096,16 @@ async function duplicateActive() {
       .filter((run) => run.pageId === src.id)
       .map((run) => ({ ...run, id: uid(), pageId: newPage.id }))
   );
+  pageImages.push(
+    ...pageImages
+      .filter((img) => img.pageId === src.id)
+      .map((img) => ({
+        ...img,
+        id: uid(),
+        pageId: newPage.id,
+        bytes: img.bytes ? img.bytes.slice() : undefined,
+      }))
+  );
   pages.splice(index + 1, 0, newPage);
   marks.forEach((mark) => {
     if (mark.pageIndex > index) mark.pageIndex += 1;
@@ -922,6 +1116,7 @@ async function duplicateActive() {
   marks.push(...clones);
   activePage = index + 1;
   selectedMarkId = null;
+  selectedPageImageId = null;
   updatePageButtons();
   renderThumbs();
   renderActive();
@@ -936,6 +1131,10 @@ function deleteActive() {
   const index = activePage;
   const removedPageId = pages[index].id;
   runs = runs.filter((run) => run.pageId !== removedPageId);
+  pageImages
+    .filter((img) => img.pageId === removedPageId)
+    .forEach((img) => revokeMarkUrl(img.id));
+  pageImages = pageImages.filter((img) => img.pageId !== removedPageId);
   const removed = new Set(
     marks.filter((mark) => mark.pageIndex === index).map((mark) => mark.id)
   );
@@ -948,6 +1147,7 @@ function deleteActive() {
     );
   activePage = Math.min(index, pages.length - 1);
   selectedMarkId = null;
+  selectedPageImageId = null;
   updatePageButtons();
   renderThumbs();
   renderActive();
@@ -998,10 +1198,140 @@ function layoutMark(el, mark) {
 function selectMark(id) {
   selectedMarkId = id;
   selectedRunId = null;
+  selectedPageImageId = null;
   overlay.querySelectorAll('.mark').forEach((el) => {
     el.classList.toggle('selected', Number(el.dataset.id) === id);
   });
+  overlay.querySelectorAll('.page-image').forEach((el) => {
+    el.classList.remove('selected');
+  });
   syncStyleToolbar();
+}
+
+function selectPageImage(id) {
+  selectedPageImageId = id;
+  selectedMarkId = null;
+  selectedRunId = null;
+  overlay.querySelectorAll('.mark').forEach((el) => el.classList.remove('selected'));
+  overlay.querySelectorAll('.page-image').forEach((el) => {
+    el.classList.toggle('selected', Number(el.dataset.id) === id);
+  });
+  syncStyleToolbar();
+}
+
+function removePageImage(id, record = true) {
+  const img = pageImages.find((item) => item.id === id);
+  if (!img || applyingHistory) return;
+  if (record) pushHistory();
+  img.deleted = true;
+  img.width = img.originWidth;
+  img.height = img.originHeight;
+  img.x = img.originX;
+  img.y = img.originY;
+  img.angle = img.originAngle;
+  if (selectedPageImageId === id) selectedPageImageId = null;
+  paintMarks();
+}
+
+function layoutPageImage(el, img) {
+  if (!currentViewport) return;
+  const changed = pageImageChanged(img);
+  el.classList.toggle('changed', changed);
+  el.classList.toggle('deleted', !!img.deleted);
+  const angle = img.angle || 0;
+  const width = img.width * currentViewport.scale;
+  const height = img.height * currentViewport.scale;
+  const origin = visualToOverlay(img.x, img.y);
+  const box = el.querySelector('.page-image-box');
+  box.style.left = `${origin.x}px`;
+  box.style.top = `${origin.y - height}px`;
+  box.style.width = `${width}px`;
+  box.style.height = `${height}px`;
+  box.style.transformOrigin = '0 100%';
+  box.style.transform = Math.abs(angle) > 0.4 ? `rotate(${angle}deg)` : 'none';
+  const picture = el.querySelector('.page-image-preview');
+  if (picture) picture.classList.toggle('ghost', !changed || !!img.deleted);
+
+  let cover = el.querySelector('.page-image-cover');
+  if (changed) {
+    if (!cover) {
+      cover = document.createElement('div');
+      cover.className = 'page-image-cover';
+      el.prepend(cover);
+    }
+    const oW = img.originWidth * currentViewport.scale;
+    const oH = img.originHeight * currentViewport.scale;
+    const oOrigin = visualToOverlay(img.originX, img.originY);
+    const oAngle = img.originAngle || 0;
+    cover.style.left = `${oOrigin.x}px`;
+    cover.style.top = `${oOrigin.y - oH}px`;
+    cover.style.width = `${oW}px`;
+    cover.style.height = `${oH}px`;
+    cover.style.transformOrigin = '0 100%';
+    cover.style.transform = Math.abs(oAngle) > 0.4 ? `rotate(${oAngle}deg)` : 'none';
+  } else {
+    cover?.remove();
+  }
+}
+
+function renderPageImage(img) {
+  const el = document.createElement('div');
+  el.className = 'page-image';
+  el.classList.toggle('selected', img.id === selectedPageImageId);
+  el.classList.toggle('changed', pageImageChanged(img));
+  el.classList.toggle('deleted', !!img.deleted);
+  el.dataset.id = String(img.id);
+  el.title = 'Drag to move, corners to resize, scroll to zoom, × to remove';
+
+  const box = document.createElement('div');
+  box.className = 'page-image-box';
+  if (!img.deleted) {
+    const picture = document.createElement('img');
+    picture.alt = '';
+    picture.src = markUrl(img);
+    picture.className = 'page-image-preview';
+    picture.classList.toggle('ghost', !pageImageChanged(img));
+    box.appendChild(picture);
+    ['nw', 'ne', 'sw', 'se'].forEach((corner) => {
+      const scale = document.createElement('button');
+      scale.type = 'button';
+      scale.className = 'mark-scale';
+      scale.dataset.corner = corner;
+      scale.title = 'Drag to resize. Scroll to zoom.';
+      box.appendChild(scale);
+      scale.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        selectPageImage(img.id);
+        beginScale(event, img, 'pageImage');
+      });
+    });
+  }
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'mark-remove';
+  remove.title = 'Remove image';
+  remove.textContent = '×';
+  box.appendChild(remove);
+  el.appendChild(box);
+
+  box.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('.mark-remove') || event.target.closest('.mark-scale')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    selectPageImage(img.id);
+    const pt = pointerVisual(event);
+    if (!img.deleted && nearCorner(img, pt)) beginScale(event, img, 'pageImage');
+    else beginMove(event, img, 'pageImage');
+  });
+  remove.addEventListener('pointerdown', (event) => event.stopPropagation());
+  remove.addEventListener('click', (event) => {
+    event.stopPropagation();
+    removePageImage(img.id);
+  });
+
+  layoutPageImage(el, img);
+  return el;
 }
 
 function removeMark(id, record = true) {
@@ -1028,6 +1358,9 @@ function paintMarks() {
   if (!currentViewport) return;
   const meta = pages[activePage];
   if (meta) {
+    pageImages
+      .filter((img) => img.pageId === meta.id)
+      .forEach((img) => overlay.appendChild(renderPageImage(img)));
     runs
       .filter((run) => run.pageId === meta.id)
       .forEach((run) => overlay.appendChild(renderRun(run)));
@@ -1629,6 +1962,7 @@ function renderRun(run) {
   label.addEventListener('focus', () => {
     selectedRunId = run.id;
     selectedMarkId = null;
+    selectedPageImageId = null;
     armTextHistory(label);
     syncStyleToolbar();
   });
@@ -1764,10 +2098,11 @@ function renderMark(mark) {
   return el;
 }
 
-function beginMove(event, mark) {
+function beginMove(event, mark, target = 'mark') {
   const start = pointerVisual(event);
   interaction = {
     kind: 'move',
+    target,
     id: mark.id,
     pointerId: event.pointerId,
     dx: mark.x - start.x,
@@ -1775,6 +2110,13 @@ function beginMove(event, mark) {
     historyTaken: false,
   };
   event.target.setPointerCapture?.(event.pointerId);
+}
+
+function interactiveById(id, target = 'mark') {
+  if (target === 'pageImage') {
+    return pageImages.find((item) => item.id === id) || null;
+  }
+  return marks.find((item) => item.id === id) || null;
 }
 
 function imageCorners(mark) {
@@ -1802,7 +2144,7 @@ function zoomImage(mark, factor) {
   mark.y = cy - height / 2;
 }
 
-function beginScale(event, mark) {
+function beginScale(event, mark, target = 'mark') {
   const pt = pointerVisual(event);
   const corners = imageCorners(mark);
   let closest = corners[0];
@@ -1818,6 +2160,7 @@ function beginScale(event, mark) {
   const anchor = corners.find((corner) => corner.name === oppositeName);
   interaction = {
     kind: 'scale',
+    target,
     id: mark.id,
     pointerId: event.pointerId,
     anchorX: anchor.x,
@@ -1842,7 +2185,8 @@ function onPointerMove(event) {
     return;
   }
   if (!interaction || event.pointerId !== interaction.pointerId || !currentViewport) return;
-  const mark = marks.find((item) => item.id === interaction.id);
+  const target = interaction.target || 'mark';
+  const mark = interactiveById(interaction.id, target);
   if (!mark) return;
   const pt = pointerVisual(event);
   if (!interaction.historyTaken) {
@@ -1865,7 +2209,9 @@ function onPointerMove(event) {
     mark.y = pt.y < interaction.anchorY ? interaction.anchorY - height : interaction.anchorY;
   }
   const el = overlay.querySelector(`[data-id="${mark.id}"]`);
-  if (el) layoutMark(el, mark);
+  if (!el) return;
+  if (target === 'pageImage') layoutPageImage(el, mark);
+  else layoutMark(el, mark);
 }
 
 function onPointerUp(event) {
@@ -2287,6 +2633,34 @@ async function exportPdf() {
         }
       }
 
+      const changedPageImages = pageImages.filter(
+        (img) => img.pageId === meta.id && pageImageChanged(img)
+      );
+      for (const img of changedPageImages) {
+        const oAngle = degrees(-(img.originAngle || 0));
+        page.drawRectangle({
+          x: img.originX,
+          y: img.originY,
+          width: Math.max(1, img.originWidth),
+          height: Math.max(1, img.originHeight),
+          color: rgb(1, 1, 1),
+          rotate: oAngle,
+        });
+        if (!img.deleted && img.bytes) {
+          const embedded =
+            img.mime === 'image/jpeg'
+              ? await out.embedJpg(img.bytes)
+              : await out.embedPng(img.bytes);
+          page.drawImage(embedded, {
+            x: img.x,
+            y: img.y,
+            width: img.width,
+            height: img.height,
+            rotate: degrees(-(img.angle || 0)),
+          });
+        }
+      }
+
       const pageMarks = marks.filter((mark) => mark.pageIndex === i);
       for (const mark of pageMarks) {
         const angle = degrees(-(mark.angle || 0));
@@ -2436,6 +2810,22 @@ document.getElementById('zoomOut').addEventListener('click', () => setZoom(userZ
 canvasWrap.addEventListener(
   'wheel',
   (event) => {
+    const pageBox = event.target.closest?.('.page-image-box');
+    if (pageBox && currentViewport) {
+      const id = Number(pageBox.closest('.page-image')?.dataset.id);
+      const img = pageImages.find((item) => item.id === id && !item.deleted);
+      if (img) {
+        event.preventDefault();
+        selectPageImage(img.id);
+        const now = Date.now();
+        if (now - imageZoomHistoryAt > 500) pushHistory();
+        imageZoomHistoryAt = now;
+        zoomImage(img, event.deltaY < 0 ? 1.08 : 0.92);
+        const el = overlay.querySelector(`.page-image[data-id="${img.id}"]`);
+        if (el) layoutPageImage(el, img);
+        return;
+      }
+    }
     const box = event.target.closest?.('.mark-image');
     if (box && currentViewport) {
       const id = Number(box.closest('.mark')?.dataset.id);
@@ -2636,8 +3026,9 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.key === 'Escape') {
-    if (selectedMarkId != null) {
+    if (selectedMarkId != null || selectedPageImageId != null) {
       selectedMarkId = null;
+      selectedPageImageId = null;
       paintMarks();
     }
     return;
@@ -2645,6 +3036,11 @@ document.addEventListener('keydown', (event) => {
   if (event.key !== 'Delete' && event.key !== 'Backspace') return;
   const active = document.activeElement;
   if (active?.isContentEditable || active?.tagName === 'INPUT') return;
+  if (selectedPageImageId != null) {
+    event.preventDefault();
+    removePageImage(selectedPageImageId);
+    return;
+  }
   if (selectedMarkId != null) {
     event.preventDefault();
     removeMark(selectedMarkId);
