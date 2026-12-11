@@ -4,6 +4,30 @@ Store review notes: copy the latest section into **Chrome Web Store → Package 
 
 Keep entries short and factual — reviewers compare this to the actual diff.
 
+## [1.1.1] — 2026-12-11
+
+Keep edited text as the only copy of those words. No permission changes. No data collection changes.
+
+- Editing a line covers the original letters, so the old words do not stay behind the new text
+- Dragging edited text leaves a blank spot where the line used to be
+
+## [1.1.0] — 2026-12-11
+
+Add a local PDF editor. No permission changes. No data collection changes.
+
+- Edit tab opens a full editor page
+- Rotate, duplicate, delete, and reorder pages
+- Add Latin text, highlights, a signature, or a PNG/JPEG
+- Click existing text to edit it, or drag it to a new position
+- Clicking the page does not add a text box; Text places one box
+- Edited text is drawn with the same font and color as the page
+- Lines of text stay editable, including words that were split apart
+- Change the size of selected text
+- Undo and redo edits from the toolbar or Ctrl/⌘Z
+- Resize images from the corners, or scroll over an image to zoom
+- Download as `{name}-edited.pdf`
+- Files stay on the device
+
 ## [1.0.0] — 2026-06-14
 
 Initial public release.

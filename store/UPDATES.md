@@ -22,7 +22,7 @@ This runs validation → builds ZIP → prints review notes to paste in the dash
 | `permissions` | `storage` only | No new install warnings |
 | `host_permissions` | none | No broad access review |
 | `web_accessible_resources` | `lib/pdf.worker.min.js` only | Stable privacy justification |
-| Package contents | `manifest.json`, `icons/`, `popup/`, `lib/` | No accidental junk |
+| Package contents | `manifest.json`, `icons/`, `popup/`, `editor/`, `lib/` | No accidental junk |
 | Remote code | none | MV3 requirement |
 
 If you **must** change permissions or WAR, also update:

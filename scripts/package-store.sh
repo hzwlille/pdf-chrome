@@ -18,6 +18,7 @@ zip -r "$ZIP_PATH" \
   manifest.json \
   icons \
   popup \
+  editor \
   lib \
   -x "*.DS_Store" \
   -x "*/.*"

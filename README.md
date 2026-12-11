@@ -1,6 +1,6 @@
 # Smart Alanni PDF Tools
 
-A Chrome extension (Manifest V3) for quick PDF work in the browser — compress, merge, and split PDFs locally. No server, no upload: everything runs inside the popup.
+A Chrome extension (Manifest V3) for quick PDF work in the browser — compress, merge, split, and edit PDFs locally. No server, no upload: everything runs on your device.
 
 Made with love for Alanni.
 
@@ -11,6 +11,7 @@ Made with love for Alanni.
 | **Compress** | Hybrid smart compression — text pages stay vector; scan/image pages are JPEG-compressed |
 | **Merge** | Combine multiple PDFs into one file; drag to reorder |
 | **Split** | Export each page as a separate PDF, downloaded as a `.zip` |
+| **Edit** | Reorder and rotate pages, edit existing text in its own font and color, place or resize images, and undo |
 
 **Also included:**
 
@@ -78,13 +79,17 @@ pdf-chrome/
 ├── popup/
 │   ├── popup.html         # Popup UI
 │   ├── popup.css          # Themes via CSS variables (data-theme)
-│   └── popup.js           # All tool logic
+│   └── popup.js           # Compress, merge, split, and editor launch
+├── editor/
+│   ├── editor.html        # Full-page editor
+│   ├── editor.css
+│   └── editor.js          # Page edits and markup
 ├── lib/                   # Vendored UMD builds (committed, not node_modules)
 ├── package.json           # Dependency versions + copy-libs script
 └── pdf-chrome.code-workspace
 ```
 
-There is **no build step** for app code — edit `popup/*` and reload the extension.
+There is **no build step** for app code — edit `popup/*` or `editor/*` and reload the extension.
 
 ## Architecture
 
@@ -110,6 +115,7 @@ flowchart TB
   Popup -->|Compress| Hybrid[Hybrid pipeline]
   Popup -->|Merge| Merge[PDFDocument.copyPages]
   Popup -->|Split| Split[Per-page PDF + JSZip]
+  Popup -->|Edit| Editor[editor page]
 
   Hybrid --> PDFjs
   Hybrid --> PDFLib
@@ -120,6 +126,9 @@ flowchart TB
   Hybrid --> Download[Browser download]
   Merge --> Download
   Split --> Download
+  Editor --> PDFjs
+  Editor --> PDFLib
+  Editor --> Download
 ```
 
 ## How compression works
@@ -142,6 +151,7 @@ Quality floors: JPEG ≥ 55%, render scale ≥ 0.85× so output never looks too 
 | Compress | `{original}-compressed.pdf` |
 | Merge | `merged.pdf` |
 | Split | `{original}-split.zip` (contains `…-page-01.pdf`, etc.) |
+| Edit | `{original}-edited.pdf` |
 
 ## Updating dependencies
 
@@ -152,7 +162,7 @@ Quality floors: JPEG ≥ 55%, render scale ≥ 0.85× so output never looks too 
    npm run copy-libs
    ```
 3. Reload the extension in Chrome
-4. Test compress, merge, and split with a text PDF, a scanned PDF, and a password-protected PDF
+4. Test compress, merge, split, and edit with a text PDF, a scanned PDF, and a password-protected PDF
 5. Bump `version` in `manifest.json`
 
 ### Current stack
@@ -160,12 +170,12 @@ Quality floors: JPEG ≥ 55%, render scale ≥ 0.85× so output never looks too 
 | Package | Purpose |
 |---------|---------|
 | `pdfjs-dist@3.x` | Read/render PDFs (legacy UMD build) |
-| `pdf-lib` | Merge, split, hybrid rebuild, text optimization |
+| `pdf-lib` | Merge, split, edit export, hybrid rebuild, text optimization |
 | `jszip` | Split download archive |
 
 ## Release checklist
 
-- [ ] Test all three tabs after changes
+- [ ] Test compress, merge, split, and edit after changes
 - [ ] Confirm icons show in toolbar (`icons/icon16.png`, etc.)
 - [ ] Bump `version` in `manifest.json` **and** `package.json` (must match)
 - [ ] Add a `CHANGELOG.md` entry for that version

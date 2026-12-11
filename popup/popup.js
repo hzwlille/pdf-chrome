@@ -36,6 +36,12 @@ const TAB_LABELS = {
     action: 'Split & Download',
     loading: 'Splitting…',
   },
+  edit: {
+    upload: 'Drop a PDF here or click to browse',
+    hint: 'Rotate, reorder, and mark up pages',
+    action: 'Open editor',
+    loading: 'Opening…',
+  },
 };
 
 const tabs = document.querySelectorAll('.tab');
@@ -232,10 +238,15 @@ function updateFileMeta() {
   if (!selectedFile) return;
 
   let meta = `${formatSize(selectedFile.size)} · ${pageCount} page${pageCount === 1 ? '' : 's'}`;
-  if (estimatedSize != null) {
+  if (currentTab === 'compress' && estimatedSize != null) {
     meta += ` → ~${formatSize(estimatedSize)} est.`;
   }
   fileMeta.textContent = meta;
+
+  if (currentTab === 'edit') {
+    fileDetect.textContent = 'Opens in a full editor tab';
+    return;
+  }
 
   const { text, image } = countPageTypes();
   if (text && image) {
@@ -326,7 +337,13 @@ function switchTab(tab) {
   restoreUiFromState();
 
   if (!sameTab && currentTab === 'compress' && selectedFile && pdfDoc) {
-    refreshEstimate();
+    if (pageTypes.length !== pageCount) {
+      analyzePages(pdfDoc).then(() => {
+        if (currentTab === 'compress') refreshEstimate();
+      });
+    } else {
+      refreshEstimate();
+    }
   }
 }
 
@@ -385,7 +402,11 @@ async function openSinglePdf(file, password) {
   fileBytes = new Uint8Array(buffer).slice();
   pdfDoc = await loadPdfJs(fileBytes.slice(), password);
   pageCount = pdfDoc.numPages;
-  await analyzePages(pdfDoc);
+  if (currentTab === 'edit') {
+    pageTypes = [];
+  } else {
+    await analyzePages(pdfDoc);
+  }
 }
 
 async function handleSingleFile(file, password = pdfPassword) {
@@ -674,9 +695,61 @@ async function runSplit() {
   }
 }
 
+const HANDOFF_DB = 'alanni-pdf';
+const HANDOFF_STORE = 'handoff';
+const HANDOFF_KEY = 'current';
+
+function openHandoffDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(HANDOFF_DB, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(HANDOFF_STORE)) {
+        req.result.createObjectStore(HANDOFF_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveHandoff(record) {
+  const db = await openHandoffDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(HANDOFF_STORE, 'readwrite');
+    tx.objectStore(HANDOFF_STORE).put(record, HANDOFF_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function runEdit() {
+  if (!selectedFile || !fileBytes || !pdfDoc) return;
+
+  actionBtn.disabled = true;
+  actionBtn.classList.add('loading');
+  actionBtn.textContent = TAB_LABELS.edit.loading;
+
+  try {
+    await saveHandoff({
+      name: selectedFile.name,
+      bytes: fileBytes.slice(),
+      password: pdfPassword || '',
+    });
+    await chrome.tabs.create({ url: chrome.runtime.getURL('editor/editor.html') });
+    setStatus('Editor opened in a new tab', 'success');
+  } catch (err) {
+    console.error(err);
+    setStatus('Could not open the editor', 'error');
+  } finally {
+    actionBtn.classList.remove('loading');
+    updateActionButton();
+  }
+}
+
 function runAction() {
   if (currentTab === 'compress') runCompress();
   else if (currentTab === 'merge') runMerge();
+  else if (currentTab === 'edit') runEdit();
   else runSplit();
 }
 

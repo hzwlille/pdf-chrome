@@ -78,7 +78,11 @@ function scanForRemoteCode(dir) {
           // bundled minified libs may contain the word import( rarely; skip lib min files
           continue;
         }
-        if (dir === 'popup' && (pattern === 'eval(' || pattern === 'import(') && text.includes(pattern)) {
+        if (
+          (dir === 'popup' || dir === 'editor') &&
+          (pattern === 'eval(' || pattern === 'import(') &&
+          text.includes(pattern)
+        ) {
           fail(`Forbidden pattern "${pattern}" in ${rel}`);
         }
       }
@@ -155,11 +159,17 @@ function validateFiles(manifest) {
     if (!popupHtml.includes(src)) fail(`popup.html must load ${src}`);
   }
 
+  const editorHtml = readText('editor/editor.html');
+  for (const src of ['../lib/pdf.min.js', '../lib/pdf-lib.min.js', 'editor.js']) {
+    if (!editorHtml.includes(src)) fail(`editor.html must load ${src}`);
+  }
+
   for (const ref of collectReferencedPaths(manifest)) {
     if (!exists(ref)) fail(`manifest references missing file: ${ref}`);
   }
 
   scanForRemoteCode('popup');
+  scanForRemoteCode('editor');
 
   const libFiles = fs.readdirSync(path.join(ROOT, 'lib')).filter((f) => f.endsWith('.js'));
   const allowedLib = policy.allowed_war_resources
@@ -205,7 +215,7 @@ function main() {
   console.log('✓ Manifest policy OK');
   console.log('✓ Required files OK');
   console.log('✓ Icons OK');
-  console.log('✓ No remote code in popup');
+  console.log('✓ No remote code in popup or editor');
   console.log('✓ Permissions frozen (fast update path)');
   console.log('\nReady to run: npm run package:store');
 }

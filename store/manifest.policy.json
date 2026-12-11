@@ -11,12 +11,15 @@
     "commands"
   ],
   "allowed_war_resources": ["lib/pdf.worker.min.js"],
-  "package_paths": ["manifest.json", "icons", "popup", "lib"],
+  "package_paths": ["manifest.json", "icons", "popup", "editor", "lib"],
   "required_files": [
     "manifest.json",
     "popup/popup.html",
     "popup/popup.css",
     "popup/popup.js",
+    "editor/editor.html",
+    "editor/editor.css",
+    "editor/editor.js",
     "icons/icon16.png",
     "icons/icon48.png",
     "icons/icon128.png",

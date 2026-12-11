@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Smart Alanni PDF Tools",
   "short_name": "Alanni PDF",
-  "version": "1.0.0",
-  "description": "Compress, merge, and split PDFs locally in your browser. Private, fast, no upload.",
+  "version": "1.1.1",
+  "description": "Compress, merge, split, and edit PDFs locally in your browser. Private, fast, no upload.",
   "author": "hzwlille",
   "action": {
     "default_popup": "popup/popup.html",

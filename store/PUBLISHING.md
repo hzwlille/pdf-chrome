@@ -17,7 +17,7 @@ npm run package:store
 
 Output: `dist/smart-alanni-pdf-tools-v<version>.zip`
 
-Includes only `manifest.json`, `icons/`, `popup/`, `lib/` — no `node_modules`, no `.git`.
+Includes only `manifest.json`, `icons/`, `popup/`, `editor/`, `lib/` — no `node_modules`, no `.git`.
 
 ## Developer Dashboard
 

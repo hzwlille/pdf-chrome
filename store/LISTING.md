@@ -8,7 +8,7 @@ Smart Alanni PDF Tools
 
 ## Summary (max ~132 characters)
 
-Compress, merge, and split PDFs in your browser. Files stay on your device — private, fast, no upload.
+Compress, merge, split, and edit PDFs in your browser. Files stay on your device — private, fast, no upload.
 
 ## Description
 
@@ -27,6 +27,12 @@ Smart Alanni PDF Tools helps you work with PDF files quickly and privately. Ever
 **Split**
 - Split a PDF into separate files (one per page)
 - Download all pages as a ZIP archive
+
+**Edit**
+- Open a full editor tab from the popup
+- Rotate, duplicate, delete, and reorder pages
+- Add Latin text, highlights, a drawn signature, or a PNG/JPEG image
+- Download the edited PDF to your device
 
 **Other**
 - Password-protected PDF support
@@ -48,14 +54,14 @@ English
 
 ## Single purpose description
 
-This extension provides local PDF file tools (compress, merge, and split) through a browser popup. It does not browse the web or modify web pages.
+This extension provides local PDF file tools (compress, merge, split, and edit) through a browser popup and an editor page. It does not browse the web or modify web pages.
 
 ## Permission justifications (Privacy practices tab)
 
 | Permission / capability | Justification |
 |-------------------------|---------------|
 | **storage** | Saves the user's color theme preference (Pink / Sky / Peach) locally on their device. |
-| **web_accessible_resources** (pdf.worker.min.js) | Required by PDF.js to render PDF pages inside the extension popup. The worker script is bundled in the extension and is not used to access website content. |
+| **web_accessible_resources** (pdf.worker.min.js) | Required by PDF.js to render PDF pages inside the extension popup and editor. The worker script is bundled in the extension and is not used to access website content. |
 
 ## Data usage (Privacy practices)
 
@@ -84,6 +90,7 @@ https://github.com/hzwlille/pdf-chrome
 1. Compress tab with PDF loaded
 2. Merge tab with 2+ files
 3. Split tab
+4. Editor page with a page open
 
 Recommended: **1280×800** PNG. Save under `store/screenshots/`.
 

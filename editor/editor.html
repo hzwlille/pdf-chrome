@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Edit PDF — Smart Alanni</title>
+    <link rel="stylesheet" href="editor.css" />
+  </head>
+  <body data-theme="pink">
+    <header class="topbar">
+      <div class="brand">
+        <img src="../icons/icon48.png" alt="" width="28" height="28" />
+        <div>
+          <h1>Smart Alanni</h1>
+          <p id="docName">PDF editor</p>
+        </div>
+      </div>
+      <div class="tools" role="toolbar" aria-label="Markup tools">
+        <button type="button" class="tool" data-tool="text" title="Add one text box">
+          Text
+        </button>
+        <button type="button" class="tool" data-tool="highlight" title="Drag to highlight">
+          Highlight
+        </button>
+        <button type="button" class="tool" data-tool="sign" title="Draw a signature">
+          Sign
+        </button>
+        <button type="button" class="tool" data-tool="image" title="Place a PNG or JPEG">
+          Image
+        </button>
+      </div>
+      <div class="history-controls" role="group" aria-label="History">
+        <button type="button" id="undoBtn" title="Undo (Ctrl+Z or ⌘Z)" disabled>Undo</button>
+        <button type="button" id="redoBtn" title="Redo (Ctrl+Shift+Z or ⌘Shift+Z)" disabled>Redo</button>
+      </div>
+      <div class="history-controls" role="group" aria-label="Text size">
+        <button type="button" id="fontDown" title="Smaller text">A−</button>
+        <button type="button" id="fontUp" title="Larger text">A+</button>
+      </div>
+      <div class="zoom-controls" role="group" aria-label="Page zoom">
+        <button type="button" id="zoomOut" title="Zoom out">−</button>
+        <span id="zoomLabel">100%</span>
+        <button type="button" id="zoomIn" title="Zoom in">+</button>
+      </div>
+      <div class="top-actions">
+        <label class="btn-secondary file-btn">
+          Open PDF
+          <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden />
+        </label>
+        <button type="button" class="btn-primary" id="downloadBtn" disabled>Download</button>
+      </div>
+    </header>
+
+    <div class="password-bar" id="passwordBar" hidden>
+      <label class="password-label" for="passwordInput">PDF password</label>
+      <input type="password" id="passwordInput" placeholder="Enter password" />
+      <button type="button" class="btn-secondary" id="passwordBtn">Unlock</button>
+    </div>
+
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="page-actions">
+          <button type="button" id="rotateBtn" disabled>Rotate</button>
+          <button type="button" id="duplicateBtn" disabled>Duplicate</button>
+          <button type="button" id="deleteBtn" disabled>Delete</button>
+        </div>
+        <p class="side-hint">Drag pages to reorder</p>
+        <ul class="thumbs" id="thumbs"></ul>
+      </aside>
+      <main class="canvas-wrap" id="canvasWrap">
+        <div class="empty" id="emptyState">
+          <p class="empty-title">Drop a PDF here or use Open PDF</p>
+          <p class="empty-copy">
+            Click existing text to edit it. The edited words keep the original
+            font and color. Choose Text, then click once, to add a new line.
+            Files stay on this device.
+          </p>
+        </div>
+        <div class="stage" id="stage" hidden>
+          <div class="page-frame" id="pageFrame">
+            <canvas id="pageCanvas"></canvas>
+            <div id="overlay" data-tool="select"></div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <p class="status" id="status" role="status" hidden></p>
+
+    <div class="modal" id="signModal" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="signTitle">
+        <h2 id="signTitle">Draw a signature</h2>
+        <canvas id="signCanvas" width="440" height="180"></canvas>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" id="signClear">Clear</button>
+          <button type="button" class="btn-secondary" id="signCancel">Cancel</button>
+          <button type="button" class="btn-primary" id="signUse">Place signature</button>
+        </div>
+      </div>
+    </div>
+
+    <input type="file" id="imageInput" accept="image/png,image/jpeg" hidden />
+
+    <script src="../lib/pdf.min.js"></script>
+    <script src="../lib/pdf-lib.min.js"></script>
+    <script src="editor.js"></script>
+  </body>
+</html>

@@ -21,7 +21,7 @@
   <body>
     <h1>Privacy Policy</h1>
     <p><strong>Smart Alanni PDF Tools</strong> Chrome Extension</p>
-    <p>Last updated: June 14, 2026</p>
+    <p>Last updated: December 11, 2026</p>
 
     <h2>Summary</h2>
     <p>
@@ -33,7 +33,13 @@
     <ul>
       <li>PDF files you select are read and processed locally in your browser.</li>
       <li>No PDF content is uploaded to our servers or any third-party service.</li>
-      <li>Compressed, merged, or split files are saved directly to your device via the browser download feature.</li>
+      <li>Compressed, merged, split, or edited files are saved directly to your device via the browser download feature.</li>
+      <li>
+        Opening the editor copies the selected PDF into IndexedDB on your device
+        so the editor tab can read it. That temporary copy, including the
+        password if you entered one, is deleted from IndexedDB as soon as the
+        editor tab reads it.
+      </li>
     </ul>
 
     <h2>Data storage</h2>
@@ -48,8 +54,8 @@
       <li><strong>storage</strong> — save your chosen color theme.</li>
       <li>
         <strong>web_accessible_resources</strong> — expose the bundled PDF.js
-        worker script so PDF pages can be rendered inside the extension popup.
-        No website data is read or modified.
+        worker script so PDF pages can be rendered inside the extension popup
+        and editor. No website data is read or modified.
       </li>
     </ul>
 
