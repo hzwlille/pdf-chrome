@@ -842,11 +842,12 @@ function removeMark(id, record = true) {
   paintMarks();
 }
 
-/** Clear existing PDF text (cover original glyphs) or drop an emptied run. */
+/** Clear existing PDF text (cover original glyphs). */
 function removeRun(run, record = true) {
   if (applyingHistory || !run) return;
   if (record) pushHistory();
   run.text = '';
+  // paintMarks destroys the focused label; blur must not restore the old string.
   paintMarks();
 }
 
@@ -1124,6 +1125,10 @@ async function ensureRuns(meta) {
     const transform = item.transform;
     const fontSize = Math.hypot(transform[2], transform[3]) || item.height || 12;
     const length = Math.hypot(transform[0], transform[1]) || 1;
+    const ascentRatio =
+      typeof style?.ascent === 'number' && style.ascent > 0.2 && style.ascent < 1.5
+        ? style.ascent
+        : 0.8;
     const next = {
       id: uid(),
       pageId: meta.id,
@@ -1137,6 +1142,7 @@ async function ensureRuns(meta) {
       originWidth: item.width,
       fontSize,
       originSize: fontSize,
+      ascentRatio,
       dirX: transform[0] / length,
       dirY: transform[1] / length,
       fontName,
@@ -1185,28 +1191,36 @@ function layoutRun(el, run) {
   );
   const size = run.fontSize * currentViewport.scale;
   const angle = (Math.atan2(end[1] - vy, end[0] - vx) * 180) / Math.PI;
+  const ascentRatio =
+    typeof run.ascentRatio === 'number' && run.ascentRatio > 0.2 && run.ascentRatio < 1.5
+      ? run.ascentRatio
+      : 0.8;
+  // Match pdf.js text-layer metrics instead of the browser's FontFace bounding box,
+  // which often makes edited text look larger than the canvas glyphs underneath.
+  const ascent = size * ascentRatio;
+  const descent = size * Math.max(0.18, 1.05 - ascentRatio);
+  const pad = Math.max(1, size * 0.06);
+  const weight = run.faceLocked ? '400' : run.fontWeight || '400';
+  const style = run.faceLocked ? 'normal' : run.fontStyle || 'normal';
+  const family = run.cssFamily || 'Helvetica, Arial, sans-serif';
   const ctx = measureContext();
-  ctx.font = `${run.fontStyle || 'normal'} ${run.fontWeight || '400'} ${size}px ${run.cssFamily || 'Helvetica, Arial, sans-serif'}`;
-  const metrics = ctx.measureText(run.text || run.original || 'Mg');
-  const ascent = metrics.fontBoundingBoxAscent || size * 0.8;
-  const descent = metrics.fontBoundingBoxDescent || size * 0.2;
-  const pad = Math.max(2, size * 0.12);
+  ctx.font = `${style} ${weight} ${size}px ${family}`;
   el.style.left = `${vx}px`;
   el.style.fontSize = `${size}px`;
-  el.style.fontFamily = run.cssFamily || 'Helvetica, Arial, sans-serif';
-  el.style.fontWeight = run.fontWeight || '400';
-  el.style.fontStyle = run.fontStyle || 'normal';
+  el.style.fontFamily = family;
+  el.style.fontWeight = weight;
+  el.style.fontStyle = style;
   el.style.fontKerning = 'none';
   el.style.fontVariantLigatures = 'none';
+  el.style.letterSpacing = '0';
   el.style.caretColor = run.color || '#222';
+  // Plate lives on .run-cover only — a background on the editable reads as a new text box.
+  el.style.background = 'transparent';
   if (runChanged(run)) {
-    const plate = coverColorFor(run);
-    run.coverRgb = plate.rgb;
-    el.style.color = run.color || '#111';
-    el.style.background = plate.css;
+    run.coverRgb = coverColorFor(run).rgb;
+    el.style.color = runPlainText(run.text) ? run.color || '#111' : 'transparent';
   } else {
     el.style.color = 'transparent';
-    el.style.background = 'transparent';
   }
   el.style.top = `${vy - ascent - pad}px`;
   el.style.paddingTop = `${pad}px`;
@@ -1216,11 +1230,25 @@ function layoutRun(el, run) {
   el.style.minWidth = `${originWidthPx}px`;
   el.style.transformOrigin = `${0}px ${ascent + pad}px`;
   const transforms = [];
-  if (runChanged(run) && run.faceLocked) {
-    const natural = Math.max(1, ctx.measureText(run.text || run.original || ' ').width);
-    if (natural < originWidthPx * 1.05) {
-      transforms.push(`scaleX(${Math.min(1.2, originWidthPx / natural)})`);
+  const plain = runPlainText(run.text);
+  if (runChanged(run) && plain) {
+    const natural = Math.max(1, ctx.measureText(plain).width);
+    const origLen = Math.max(1, runPlainText(run.original).length);
+    const lenRatio = plain.length / origLen;
+    // Stretch/shrink mildly to the original advance so edits keep the same visual size.
+    if (lenRatio <= 1.2 && natural > 0) {
+      const sx = originWidthPx / natural;
+      if (sx > 0.82 && sx < 1.28) {
+        run.scaleX = sx;
+        transforms.push(`scaleX(${sx})`);
+      } else {
+        run.scaleX = 1;
+      }
+    } else {
+      run.scaleX = 1;
     }
+  } else {
+    run.scaleX = 1;
   }
   if (Math.abs(angle) > 0.4) transforms.push(`rotate(${angle}deg)`);
   el.style.transform = transforms.length ? transforms.join(' ') : 'none';
@@ -1312,12 +1340,19 @@ function placeRunCover(run) {
   );
   const span = Math.hypot(end[0] - vx, end[1] - vy);
   const size = Math.max(originSize, run.fontSize) * currentViewport.scale;
+  const weight = run.faceLocked ? '400' : run.fontWeight || '400';
+  const style = run.faceLocked ? 'normal' : run.fontStyle || 'normal';
+  const family = run.cssFamily || 'Helvetica, Arial, sans-serif';
   const ctx = measureContext();
-  ctx.font = `${run.fontStyle || 'normal'} ${run.fontWeight || '400'} ${run.fontSize * currentViewport.scale}px ${run.cssFamily || 'Helvetica, Arial, sans-serif'}`;
-  const typed = ctx.measureText(run.text || '').width;
-  const pad = Math.max(3, size * 0.16);
-  const ascent = size * 1.02 + 2;
-  const descent = size * 0.36 + 2;
+  ctx.font = `${style} ${weight} ${run.fontSize * currentViewport.scale}px ${family}`;
+  const typed = ctx.measureText(run.text || '').width * (run.scaleX || 1);
+  const pad = Math.max(3, size * 0.18);
+  const ascentRatio =
+    typeof run.ascentRatio === 'number' && run.ascentRatio > 0.2 && run.ascentRatio < 1.5
+      ? run.ascentRatio
+      : 0.8;
+  const ascent = size * ascentRatio + pad;
+  const descent = size * Math.max(0.22, 1.08 - ascentRatio) + pad;
   const angle = (Math.atan2(end[1] - vy, end[0] - vx) * 180) / Math.PI;
   cover.style.left = `${vx - pad}px`;
   cover.style.top = `${vy - ascent}px`;
@@ -1347,14 +1382,15 @@ function renderRun(run) {
   remove.title = 'Delete text';
   remove.textContent = '×';
   remove.tabIndex = -1;
+  // Delete on pointerdown so blur cannot restore the previous string first.
   remove.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     event.stopPropagation();
+    removeRun(run);
   });
   remove.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
-    removeRun(run);
   });
 
   el.appendChild(label);
@@ -1426,6 +1462,8 @@ function renderRun(run) {
     layoutRun(el, run);
   });
   label.addEventListener('blur', () => {
+    // removeRun → paintMarks tears the node down; ignore that synthetic blur.
+    if (!label.isConnected) return;
     textSessionRecorded = false;
     run.text = runPlainText(label.innerText);
     if (label.innerText !== run.text) label.textContent = run.text;
@@ -1856,9 +1894,14 @@ async function rasterizeRunPng(run) {
   const originPx = Math.max(0, (run.originWidth ?? run.pdfWidth ?? 0) * dpr);
   // Subset FontFaces often measure narrower than the PDF advance; stretch mildly
   // to the original slot when the edited string is not much longer.
-  let scaleX = 1;
-  if (originPx > 1 && natural < originPx * 1.05) {
-    scaleX = Math.min(1.2, originPx / natural);
+  let scaleX = run.scaleX && run.scaleX > 0.5 ? run.scaleX : 1;
+  if (scaleX === 1 && originPx > 1) {
+    const origLen = Math.max(1, runPlainText(run.original).length);
+    const lenRatio = text.length / origLen;
+    if (lenRatio <= 1.2) {
+      const sx = originPx / natural;
+      if (sx > 0.82 && sx < 1.28) scaleX = sx;
+    }
   }
   const textWidth = natural * scaleX;
   const width = Math.max(1, Math.ceil(textWidth + pad * 2));

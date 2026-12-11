@@ -500,7 +500,7 @@ label {
   line-height: 1;
   white-space: pre;
   cursor: text;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .text-run-label {
@@ -515,7 +515,6 @@ label {
 .text-run:hover,
 .text-run:focus-within {
   outline: 1px dashed var(--accent-strong);
-  overflow: visible;
   z-index: 4;
 }
 
@@ -526,6 +525,7 @@ label {
 .text-run .run-remove {
   top: -22px;
   right: -6px;
+  z-index: 5;
 }
 
 .text-run:hover .run-remove,
@@ -536,8 +536,13 @@ label {
 
 .text-run.deleted {
   outline: 1px dashed var(--accent-strong);
-  overflow: visible;
   z-index: 4;
+  pointer-events: auto;
+}
+
+.text-run.deleted .text-run-label {
+  min-width: 100%;
+  min-height: 1em;
 }
 
 .run-cover {
