@@ -4,6 +4,18 @@ Store review notes: copy the latest section into **Chrome Web Store → Package 
 
 Keep entries short and factual — reviewers compare this to the actual diff.
 
+## [1.2.0] — 2026-12-11
+
+Editor polish for text and images. No permission changes. No data collection changes.
+
+- Text style toolbar: font family, bold, italic, strikethrough, and color
+- Move, resize, rotate, and remove images already in the PDF
+- Drag-rotate around the image center; free angles with soft snaps near 45°/90°/180° (Shift locks)
+- Copy/paste images; right-click → Save image
+- Pasted/restored images no longer break Download
+- Open PDF and edits persist across editor refresh
+- Toolbar and Ctrl/⌘+wheel zoom fixes
+
 ## [1.1.2] — 2026-12-11
 
 Fix empty-text download crash and keep edited CV lines closer to the original face. No permission changes. No data collection changes.

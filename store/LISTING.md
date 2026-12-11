@@ -32,6 +32,7 @@ Smart Alanni PDF Tools helps you work with PDF files quickly and privately. Ever
 - Open a full editor tab from the popup
 - Rotate, duplicate, delete, and reorder pages
 - Add Latin text, highlights, a drawn signature, or a PNG/JPEG image
+- Edit existing text (font, bold, italic, color) and move or resize images already in the PDF
 - Download the edited PDF to your device
 
 **Other**
