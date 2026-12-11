@@ -1457,7 +1457,8 @@ function renderPageImage(img) {
   el.classList.toggle('changed', pageImageChanged(img));
   el.classList.toggle('deleted', !!img.deleted);
   el.dataset.id = String(img.id);
-  el.title = 'Drag to move, corners to resize, scroll to zoom, Delete to remove';
+  el.title =
+    'Drag to move · corners resize · top handle rotates (snaps 45°) · Shift = free · Delete removes';
 
   const box = document.createElement('div');
   box.className = 'page-image-box';
@@ -1482,11 +1483,22 @@ function renderPageImage(img) {
         beginScale(event, img, 'pageImage');
       });
     });
+    const rotate = document.createElement('button');
+    rotate.type = 'button';
+    rotate.className = 'mark-rotate';
+    rotate.title = 'Drag to rotate · snaps to 45° / 90° / 180° · hold Shift for free angle';
+    box.appendChild(rotate);
+    rotate.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      selectPageImage(img.id);
+      beginRotate(event, img, 'pageImage');
+    });
   }
   el.appendChild(box);
 
   box.addEventListener('pointerdown', (event) => {
-    if (event.target.closest('.mark-scale')) return;
+    if (event.target.closest('.mark-scale') || event.target.closest('.mark-rotate')) return;
     event.preventDefault();
     event.stopPropagation();
     selectPageImage(img.id);
@@ -2216,6 +2228,17 @@ function renderMark(mark) {
           beginScale(event, mark);
         });
       });
+      const rotate = document.createElement('button');
+      rotate.type = 'button';
+      rotate.className = 'mark-rotate';
+      rotate.title = 'Drag to rotate · snaps to 45° / 90° / 180° · hold Shift for free angle';
+      box.appendChild(rotate);
+      rotate.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        selectMark(mark.id);
+        beginRotate(event, mark);
+      });
     }
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -2225,7 +2248,13 @@ function renderMark(mark) {
     box.appendChild(remove);
     el.appendChild(box);
     box.addEventListener('pointerdown', (event) => {
-      if (event.target.closest('.mark-remove') || event.target.closest('.mark-scale')) return;
+      if (
+        event.target.closest('.mark-remove') ||
+        event.target.closest('.mark-scale') ||
+        event.target.closest('.mark-rotate')
+      ) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       selectMark(mark.id);
@@ -2317,6 +2346,30 @@ function beginScale(event, mark, target = 'mark') {
   event.target.setPointerCapture?.(event.pointerId);
 }
 
+function pointerOverlayAngle(event, cx, cy) {
+  const rect = overlay.getBoundingClientRect();
+  const center = visualToOverlay(cx, cy);
+  const ox = event.clientX - rect.left;
+  const oy = event.clientY - rect.top;
+  return (Math.atan2(oy - center.y, ox - center.x) * 180) / Math.PI;
+}
+
+function beginRotate(event, mark, target = 'mark') {
+  const center = imageCenterVisual(mark);
+  interaction = {
+    kind: 'rotate',
+    target,
+    id: mark.id,
+    pointerId: event.pointerId,
+    cx: center.x,
+    cy: center.y,
+    startPointerAngle: pointerOverlayAngle(event, center.x, center.y),
+    startAngle: mark.angle || 0,
+    historyTaken: false,
+  };
+  event.target.setPointerCapture?.(event.pointerId);
+}
+
 function onPointerMove(event) {
   if (rubber && event.pointerId === rubber.pointerId) {
     const rect = overlay.getBoundingClientRect();
@@ -2334,11 +2387,29 @@ function onPointerMove(event) {
   const target = interaction.target || 'mark';
   const mark = interactiveById(interaction.id, target);
   if (!mark) return;
-  const pt = pointerVisual(event);
   if (!interaction.historyTaken) {
     pushHistory();
     interaction.historyTaken = true;
   }
+  if (interaction.kind === 'rotate') {
+    const pointerAngle = pointerOverlayAngle(event, interaction.cx, interaction.cy);
+    const raw = interaction.startAngle + (pointerAngle - interaction.startPointerAngle);
+    const next = snapImageAngle(raw, event.shiftKey);
+    applyImageAngleAtCenter(mark, next, interaction.cx, interaction.cy);
+    const el = overlay.querySelector(`[data-id="${mark.id}"]`);
+    if (!el) return;
+    if (target === 'pageImage') layoutPageImage(el, mark);
+    else layoutMark(el, mark);
+    updateRotateAngleBadge(el, mark.angle || 0);
+    setStatus(
+      event.shiftKey
+        ? `Rotating ${formatAngleLabel(mark.angle)} (Shift: free)`
+        : `Rotating ${formatAngleLabel(mark.angle)} · snaps at 45°`,
+      'success'
+    );
+    return;
+  }
+  const pt = pointerVisual(event);
   if (interaction.kind === 'move') {
     mark.x = pt.x + interaction.dx;
     mark.y = pt.y + interaction.dy;
@@ -2365,7 +2436,19 @@ function onPointerUp(event) {
     finishHighlight(event);
     return;
   }
-  if (interaction && event.pointerId === interaction.pointerId) interaction = null;
+  if (interaction && event.pointerId === interaction.pointerId) {
+    if (interaction.kind === 'rotate') {
+      const target = interaction.target || 'mark';
+      const mark = interactiveById(interaction.id, target);
+      const el = mark ? overlay.querySelector(`[data-id="${mark.id}"]`) : null;
+      clearRotateAngleBadge(el);
+      if (mark && interaction.historyTaken) {
+        scheduleSessionSave();
+        setStatus(`Image ${formatAngleLabel(mark.angle || 0)}`, 'success');
+      }
+    }
+    interaction = null;
+  }
 }
 
 function createText(event) {
@@ -2497,29 +2580,87 @@ async function embedPdfImage(out, bytes, mimeHint) {
   }
 }
 
+function normalizeAngle(deg) {
+  return ((deg % 360) + 360) % 360;
+}
+
+function snapImageAngle(deg, fine) {
+  // Default: snap to 0/45/90/135/180… Hold Shift for free angle.
+  if (fine) return normalizeAngle(deg);
+  return normalizeAngle(Math.round(deg / 45) * 45);
+}
+
+function imageCenterVisual(mark) {
+  const rad = ((mark.angle || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const hx = mark.width / 2;
+  const hy = mark.height / 2;
+  return {
+    x: mark.x + hx * cos - hy * sin,
+    y: mark.y + hx * sin + hy * cos,
+  };
+}
+
+function applyImageAngleAtCenter(mark, angleDeg, cx, cy) {
+  const angle = normalizeAngle(angleDeg);
+  const rad = (angle * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const hx = mark.width / 2;
+  const hy = mark.height / 2;
+  mark.angle = angle;
+  mark.x = cx - hx * cos + hy * sin;
+  mark.y = cy - hx * sin - hy * cos;
+}
+
+function formatAngleLabel(deg) {
+  const n = Math.round(normalizeAngle(deg) * 10) / 10;
+  return Number.isInteger(n) ? `${n}°` : `${n.toFixed(1)}°`;
+}
+
+function updateRotateAngleBadge(el, deg) {
+  if (!el) return;
+  const box = el.querySelector('.mark-box, .page-image-box');
+  if (!box) return;
+  let badge = box.querySelector('.mark-rotate-angle');
+  if (!badge) {
+    badge = document.createElement('div');
+    badge.className = 'mark-rotate-angle';
+    box.appendChild(badge);
+  }
+  badge.textContent = formatAngleLabel(deg);
+}
+
+function clearRotateAngleBadge(el) {
+  el?.querySelector('.mark-rotate-angle')?.remove();
+}
+
 function rotateSelectedImage(delta = 90) {
   const turn = ((delta % 360) + 360) % 360;
   if (!turn) return false;
   const mark = marks.find((item) => item.id === selectedMarkId && item.type === 'image');
   if (mark) {
     pushHistory();
-    mark.angle = ((mark.angle || 0) + turn) % 360;
+    const center = imageCenterVisual(mark);
+    applyImageAngleAtCenter(mark, (mark.angle || 0) + turn, center.x, center.y);
     const el = overlay.querySelector(`[data-id="${mark.id}"]`);
     if (el) layoutMark(el, mark);
     else paintMarks();
     scheduleSessionSave();
-    setStatus('Image rotated', 'success');
+    setStatus(`Image ${formatAngleLabel(mark.angle)}`, 'success');
     return true;
   }
   const img = pageImages.find((item) => item.id === selectedPageImageId && !item.deleted);
   if (img) {
     pushHistory();
-    img.angle = ((img.angle || 0) + turn) % 360;
+    const center = imageCenterVisual(img);
+    applyImageAngleAtCenter(img, (img.angle || 0) + turn, center.x, center.y);
     const el = overlay.querySelector(`.page-image[data-id="${img.id}"]`);
     if (el) layoutPageImage(el, img);
     else paintMarks();
     scheduleSessionSave();
-    setStatus('Image rotated', 'success');
+    setStatus(`Image ${formatAngleLabel(img.angle)}`, 'success');
     return true;
   }
   return false;
@@ -3112,20 +3253,10 @@ window.addEventListener('pointerup', onPointerUp);
 window.addEventListener('pointercancel', onPointerUp);
 
 rotateBtn.addEventListener('click', () => {
-  // If an image is selected, rotate that image; otherwise rotate the page.
-  if (rotateSelectedImage(90)) return;
   rotateActive().catch((err) => {
     console.error(err);
     setStatus('Could not rotate this page', 'error');
   });
-});
-document.getElementById('rotateImageBtn').addEventListener('mousedown', (event) => {
-  event.preventDefault();
-});
-document.getElementById('rotateImageBtn').addEventListener('click', () => {
-  if (!rotateSelectedImage(90)) {
-    setStatus('Select an image to rotate', 'error');
-  }
 });
 downloadBtn.addEventListener('click', () => {
   exportPdf().catch((err) => {
@@ -3257,13 +3388,11 @@ canvasWrap.addEventListener('drop', (event) => {
   }
 });
 
-['undoBtn', 'redoBtn', 'fontDown', 'fontUp', 'boldBtn', 'italicBtn', 'strikeBtn', 'rotateImageBtn'].forEach(
-  (id) => {
-    document.getElementById(id).addEventListener('mousedown', (event) => {
-      event.preventDefault();
-    });
-  }
-);
+['undoBtn', 'redoBtn', 'fontDown', 'fontUp', 'boldBtn', 'italicBtn', 'strikeBtn'].forEach((id) => {
+  document.getElementById(id).addEventListener('mousedown', (event) => {
+    event.preventDefault();
+  });
+});
 document.getElementById('fontFamily').addEventListener('mousedown', () => {
   /* keep selectedRunId / selectedMarkId when opening the menu */
 });
