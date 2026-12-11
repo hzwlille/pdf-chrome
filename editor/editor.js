@@ -2310,7 +2310,97 @@ async function placeImageBytes(bytes, mime, preferWidth) {
   };
   marks.push(mark);
   selectedMarkId = mark.id;
+  selectedPageImageId = null;
+  selectedRunId = null;
   paintMarks();
+}
+
+/** In-editor fallback when the system clipboard API is unavailable. */
+let imageClipboard = null;
+
+function selectedImagePayload() {
+  if (selectedMarkId != null) {
+    const mark = marks.find((item) => item.id === selectedMarkId && item.type === 'image');
+    if (mark?.bytes?.length) {
+      return {
+        bytes: mark.bytes.slice(),
+        mime: mark.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png',
+      };
+    }
+  }
+  if (selectedPageImageId != null) {
+    const img = pageImages.find((item) => item.id === selectedPageImageId && !item.deleted);
+    if (img?.bytes?.length) {
+      return {
+        bytes: img.bytes.slice(),
+        mime: img.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png',
+      };
+    }
+  }
+  return null;
+}
+
+async function copySelectedImage() {
+  const payload = selectedImagePayload();
+  if (!payload) return false;
+  imageClipboard = payload;
+  const type = payload.mime;
+  const blob = new Blob([payload.bytes], { type });
+  try {
+    if (navigator.clipboard?.write && globalThis.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({ [type]: blob })]);
+    }
+  } catch (err) {
+    try {
+      // Some Chromium builds only accept image/png on the clipboard.
+      if (type !== 'image/png') {
+        const pngBlob = new Blob([payload.bytes], { type: 'image/png' });
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      } else {
+        throw err;
+      }
+    } catch (inner) {
+      console.warn('System clipboard copy failed; in-editor paste still works', inner);
+    }
+  }
+  setStatus('Image copied', 'success');
+  return true;
+}
+
+async function pasteImageFromDataTransfer(data) {
+  if (!pdfDoc || !currentViewport || !data) return false;
+  const items = data.items ? [...data.items] : [];
+  for (const item of items) {
+    if (!item.type?.startsWith('image/')) continue;
+    const file = item.getAsFile?.();
+    if (!file) continue;
+    const mime = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await placeImageBytes(bytes, mime, 180);
+    setStatus('Image pasted', 'success');
+    return true;
+  }
+  const files = data.files ? [...data.files] : [];
+  for (const file of files) {
+    if (file.type !== 'image/png' && file.type !== 'image/jpeg') continue;
+    const mime = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await placeImageBytes(bytes, mime, 180);
+    setStatus('Image pasted', 'success');
+    return true;
+  }
+  return false;
+}
+
+async function pasteImageFromEditorClipboard() {
+  if (!imageClipboard?.bytes?.length || !pdfDoc || !currentViewport) return false;
+  await placeImageBytes(
+    imageClipboard.bytes.slice(),
+    imageClipboard.mime || 'image/png',
+    180
+  );
+  setStatus('Image pasted', 'success');
+  return true;
 }
 
 function openSign() {
@@ -3004,15 +3094,28 @@ document.addEventListener('keydown', (event) => {
   }
   if (!signModal.hidden) return;
   const shortcut = event.metaKey || event.ctrlKey;
-  if (shortcut && event.key.toLowerCase() === 'z' && !document.activeElement?.isContentEditable) {
+  const typing =
+    document.activeElement?.isContentEditable ||
+    document.activeElement?.tagName === 'INPUT' ||
+    document.activeElement?.tagName === 'TEXTAREA' ||
+    document.activeElement?.tagName === 'SELECT';
+  if (shortcut && event.key.toLowerCase() === 'z' && !typing) {
     event.preventDefault();
     if (event.shiftKey) redo().catch((err) => console.error(err));
     else undo().catch((err) => console.error(err));
     return;
   }
-  if (shortcut && event.key.toLowerCase() === 'y' && !document.activeElement?.isContentEditable) {
+  if (shortcut && event.key.toLowerCase() === 'y' && !typing) {
     event.preventDefault();
     redo().catch((err) => console.error(err));
+    return;
+  }
+  if (shortcut && event.key.toLowerCase() === 'c' && !typing) {
+    copySelectedImage()
+      .then((ok) => {
+        if (ok) event.preventDefault();
+      })
+      .catch((err) => console.error(err));
     return;
   }
   if (event.key === 'Escape') {
@@ -3024,8 +3127,7 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.key !== 'Delete' && event.key !== 'Backspace') return;
-  const active = document.activeElement;
-  if (active?.isContentEditable || active?.tagName === 'INPUT') return;
+  if (typing) return;
   if (selectedPageImageId != null) {
     event.preventDefault();
     removePageImage(selectedPageImageId);
@@ -3035,6 +3137,33 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     removeMark(selectedMarkId);
   }
+});
+
+document.addEventListener('paste', (event) => {
+  if (!pdfDoc || !signModal.hidden) return;
+  const typing =
+    document.activeElement?.isContentEditable ||
+    document.activeElement?.tagName === 'INPUT' ||
+    document.activeElement?.tagName === 'TEXTAREA';
+  const types = event.clipboardData ? [...event.clipboardData.types] : [];
+  const hasImage =
+    types.some((type) => type.startsWith('image/')) ||
+    [...(event.clipboardData?.items || [])].some((item) => item.type?.startsWith('image/')) ||
+    [...(event.clipboardData?.files || [])].some(
+      (file) => file.type === 'image/png' || file.type === 'image/jpeg'
+    );
+  // While editing text, keep normal text paste unless the clipboard is image-only.
+  if (typing && types.includes('text/plain') && !hasImage) return;
+  if (typing && types.includes('text/plain') && hasImage) return;
+  if (!hasImage && !imageClipboard?.bytes?.length) return;
+  if (!hasImage && typing) return;
+  event.preventDefault();
+  pasteImageFromDataTransfer(event.clipboardData)
+    .then(async (ok) => {
+      if (ok) return;
+      await pasteImageFromEditorClipboard();
+    })
+    .catch((err) => console.error(err));
 });
 
 let resizeTimer = 0;
