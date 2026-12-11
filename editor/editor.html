@@ -33,9 +33,21 @@
         <button type="button" id="undoBtn" title="Undo (Ctrl+Z or ⌘Z)" disabled>Undo</button>
         <button type="button" id="redoBtn" title="Redo (Ctrl+Shift+Z or ⌘Shift+Z)" disabled>Redo</button>
       </div>
-      <div class="history-controls" role="group" aria-label="Text size">
+      <div class="style-controls" role="toolbar" aria-label="Text style">
         <button type="button" id="fontDown" title="Smaller text">A−</button>
         <button type="button" id="fontUp" title="Larger text">A+</button>
+        <select id="fontFamily" title="Font">
+          <option value="original">Original</option>
+          <option value="helvetica">Helvetica</option>
+          <option value="times">Times</option>
+          <option value="courier">Courier</option>
+        </select>
+        <button type="button" id="boldBtn" title="Bold" aria-pressed="false">B</button>
+        <button type="button" id="italicBtn" title="Italic" aria-pressed="false">I</button>
+        <button type="button" id="strikeBtn" title="Strikethrough" aria-pressed="false">S̶</button>
+        <label class="color-swatch" title="Text color">
+          <input type="color" id="textColor" value="#222222" />
+        </label>
       </div>
       <div class="zoom-controls" role="group" aria-label="Page zoom">
         <button type="button" id="zoomOut" title="Zoom out">−</button>

@@ -97,6 +97,7 @@ label {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   padding: 12px 16px;
@@ -552,13 +553,15 @@ label {
   pointer-events: none;
 }
 
-.history-controls {
+.history-controls,
+.style-controls {
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
-.history-controls button {
+.history-controls button,
+.style-controls button {
   height: 28px;
   padding: 0 8px;
   border: none;
@@ -570,7 +573,63 @@ label {
   cursor: pointer;
 }
 
-.history-controls button:hover:not(:disabled) {
+.style-controls button[aria-pressed="true"] {
+  background: var(--accent-strong);
+  color: #fff;
+}
+
+.style-controls #boldBtn {
+  font-weight: 800;
+}
+
+.style-controls #italicBtn {
+  font-style: italic;
+  font-weight: 600;
+}
+
+.style-controls #strikeBtn {
+  text-decoration: line-through;
+  font-weight: 700;
+}
+
+.style-controls select {
+  height: 28px;
+  max-width: 110px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 8px;
+  background: var(--secondary-bg);
+  color: var(--title);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.color-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--secondary-bg);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.color-swatch input[type="color"] {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.history-controls button:hover:not(:disabled),
+.style-controls button:hover,
+.style-controls select:hover,
+.color-swatch:hover {
   background: var(--secondary-bg-hover);
 }
 

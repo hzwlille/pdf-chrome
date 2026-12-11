@@ -48,6 +48,7 @@ let activePage = 0;
 let userZoom = 1;
 let tool = 'select';
 let selectedMarkId = null;
+let selectedRunId = null;
 let nextId = 1;
 let currentViewport = null;
 let renderTask = null;
@@ -248,12 +249,176 @@ function runChanged(run) {
   const originX = run.originX ?? run.pdfX;
   const originY = run.originY ?? run.pdfY;
   const originSize = run.originSize ?? run.fontSize;
+  const originColor = run.originColor || run.color;
+  const originWeight = run.originWeight || '400';
+  const originStyle = run.originStyle || 'normal';
   return (
     run.text !== run.original ||
     Math.abs(run.pdfX - originX) > 0.4 ||
     Math.abs(run.pdfY - originY) > 0.4 ||
-    Math.abs(run.fontSize - originSize) > 0.4
+    Math.abs(run.fontSize - originSize) > 0.4 ||
+    run.color !== originColor ||
+    (run.fontWeight || '400') !== originWeight ||
+    (run.fontStyle || 'normal') !== originStyle ||
+    !!run.strike ||
+    !!run.userFamily
   );
+}
+
+function hexFromRgb01(rgb01) {
+  const [r, g, b] = rgb01 || [0, 0, 0];
+  return `#${[r, g, b]
+    .map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255)
+      .toString(16)
+      .padStart(2, '0'))
+    .join('')}`;
+}
+
+function rgb01FromHex(hex) {
+  const raw = String(hex || '').replace('#', '');
+  if (raw.length !== 6) return [0, 0, 0];
+  return [
+    parseInt(raw.slice(0, 2), 16) / 255,
+    parseInt(raw.slice(2, 4), 16) / 255,
+    parseInt(raw.slice(4, 6), 16) / 255,
+  ];
+}
+
+function familyKeyFor(runOrMark) {
+  if (runOrMark.userFamily) return runOrMark.userFamily;
+  if (runOrMark.originFaceLocked || runOrMark.faceLocked) return 'original';
+  const standard = runOrMark.standard || '';
+  if (/Times/i.test(standard) || /times/i.test(runOrMark.cssFamily || '')) return 'times';
+  if (/Courier/i.test(standard) || /courier|mono/i.test(runOrMark.cssFamily || '')) {
+    return 'courier';
+  }
+  if (runOrMark.type === 'text' && !runOrMark.pageId) return 'helvetica';
+  return 'original';
+}
+
+function applyFamilyKey(target, key, { isRun = false } = {}) {
+  const bold = (target.fontWeight || '400') === '700';
+  const italic = (target.fontStyle || 'normal') === 'italic';
+  if (isRun && (key === 'original' || !key)) {
+    target.userFamily = null;
+    target.faceLocked = !!target.originFaceLocked;
+    target.cssFamily = target.originCssFamily || target.cssFamily;
+    target.standard = target.originStandard || target.standard;
+    target.baseName = target.originBaseName || target.baseName;
+    if (target.faceLocked) {
+      target.fontWeight = '400';
+      target.fontStyle = 'normal';
+    } else {
+      target.fontWeight = bold ? '700' : target.originWeight || '400';
+      target.fontStyle = italic ? 'italic' : target.originStyle || 'normal';
+      target.standard = standardFontFor(target.baseName || 'Helvetica', bold, italic);
+    }
+    return;
+  }
+  target.userFamily = key;
+  if (isRun) target.faceLocked = false;
+  if (key === 'times') {
+    target.cssFamily = '"Times New Roman", Times, serif';
+    target.baseName = 'Times-Roman';
+    target.standard = standardFontFor('Times-Roman', bold, italic);
+  } else if (key === 'courier') {
+    target.cssFamily = '"Courier New", Courier, monospace';
+    target.baseName = 'Courier';
+    target.standard = standardFontFor('Courier', bold, italic);
+  } else {
+    target.userFamily = 'helvetica';
+    target.cssFamily = 'Helvetica, Arial, sans-serif';
+    target.baseName = 'Helvetica';
+    target.standard = standardFontFor('Helvetica', bold, italic);
+  }
+  target.fontWeight = bold ? '700' : '400';
+  target.fontStyle = italic ? 'italic' : 'normal';
+}
+
+function resolveStyleTarget() {
+  if (selectedRunId != null) {
+    const run = runs.find((item) => item.id === selectedRunId);
+    if (run) {
+      const el = overlay.querySelector(`[data-run-id="${run.id}"]`);
+      return { kind: 'run', run, el };
+    }
+  }
+  const active = document.activeElement;
+  const runEl = active?.closest?.('.text-run');
+  if (runEl) {
+    const run = runs.find((item) => item.id === Number(runEl.dataset.runId));
+    if (run) return { kind: 'run', run, el: runEl };
+  }
+  if (selectedMarkId != null) {
+    const mark = marks.find((item) => item.id === selectedMarkId && item.type === 'text');
+    if (mark) {
+      const el = overlay.querySelector(`[data-id="${mark.id}"]`);
+      return { kind: 'mark', mark, el };
+    }
+  }
+  return null;
+}
+
+function syncStyleToolbar() {
+  const family = document.getElementById('fontFamily');
+  const boldBtn = document.getElementById('boldBtn');
+  const italicBtn = document.getElementById('italicBtn');
+  const strikeBtn = document.getElementById('strikeBtn');
+  const colorInput = document.getElementById('textColor');
+  if (!family || !boldBtn || !italicBtn || !strikeBtn || !colorInput) return;
+  const target = resolveStyleTarget();
+  const source = target?.kind === 'run' ? target.run : target?.mark;
+  if (!source) {
+    family.value = 'helvetica';
+    boldBtn.setAttribute('aria-pressed', 'false');
+    italicBtn.setAttribute('aria-pressed', 'false');
+    strikeBtn.setAttribute('aria-pressed', 'false');
+    colorInput.value = '#3a2a4a';
+    return;
+  }
+  const key = familyKeyFor(source);
+  family.value = [...family.options].some((opt) => opt.value === key) ? key : 'helvetica';
+  const lockedFace = !!(source.faceLocked && !source.userFamily);
+  const boldOn = lockedFace
+    ? (source.originWeight || '400') === '700'
+    : (source.fontWeight || '400') === '700';
+  const italicOn = lockedFace
+    ? (source.originStyle || 'normal') === 'italic'
+    : (source.fontStyle || 'normal') === 'italic';
+  boldBtn.setAttribute('aria-pressed', boldOn ? 'true' : 'false');
+  italicBtn.setAttribute('aria-pressed', italicOn ? 'true' : 'false');
+  strikeBtn.setAttribute('aria-pressed', source.strike ? 'true' : 'false');
+  colorInput.value = hexFromRgb01(source.colorRgb || rgb01FromHex(source.color || '#222222'));
+}
+
+function refreshStyleTarget(target) {
+  if (!target) return;
+  if (target.kind === 'run') {
+    const el = target.el || overlay.querySelector(`[data-run-id="${target.run.id}"]`);
+    if (el) {
+      el.classList.toggle('edited', runChanged(target.run));
+      el.classList.toggle('deleted', runChanged(target.run) && !runPlainText(target.run.text));
+      layoutRun(el, target.run);
+    } else {
+      paintMarks();
+    }
+  } else if (target.el) {
+    layoutMark(target.el, target.mark);
+  } else {
+    paintMarks();
+  }
+  syncStyleToolbar();
+}
+
+function applyActiveTextStyle(mutator) {
+  const target = resolveStyleTarget();
+  if (!target) {
+    setStatus('Select text to change its style', 'error');
+    return;
+  }
+  pushHistory();
+  mutator(target);
+  refreshStyleTarget(target);
 }
 
 function armTextHistory(el) {
@@ -798,6 +963,11 @@ function layoutMark(el, mark) {
     text.style.left = `${origin.x}px`;
     text.style.top = `${origin.y - size}px`;
     text.style.fontSize = `${size}px`;
+    text.style.fontFamily = mark.cssFamily || 'Helvetica, Arial, sans-serif';
+    text.style.fontWeight = mark.fontWeight || '400';
+    text.style.fontStyle = mark.fontStyle || 'normal';
+    text.style.color = mark.color || '#3a2a4a';
+    text.style.textDecoration = mark.strike ? 'line-through' : 'none';
     text.style.transformOrigin = `0 ${size}px`;
     text.style.transform = `rotate(${angle}deg)`;
     const remove = el.querySelector('.mark-remove');
@@ -827,9 +997,11 @@ function layoutMark(el, mark) {
 
 function selectMark(id) {
   selectedMarkId = id;
+  selectedRunId = null;
   overlay.querySelectorAll('.mark').forEach((el) => {
     el.classList.toggle('selected', Number(el.dataset.id) === id);
   });
+  syncStyleToolbar();
 }
 
 function removeMark(id, record = true) {
@@ -1151,9 +1323,18 @@ async function ensureRuns(meta) {
       fontWeight: info.fontWeight,
       fontStyle: info.fontStyle,
       faceLocked: !!info.faceLocked,
+      originFaceLocked: !!info.faceLocked,
+      originCssFamily: info.cssFamily,
+      originStandard: info.standard,
+      originBaseName: info.baseName || '',
+      originWeight: info.fontWeight,
+      originStyle: info.fontStyle,
+      originColor: color.css,
       standard: info.standard,
       color: color.css,
       colorRgb: color.rgb,
+      strike: false,
+      userFamily: null,
       scaleX: 1,
     };
     const prev = runs.length && runs[runs.length - 1].pageId === meta.id ? runs[runs.length - 1] : null;
@@ -1200,8 +1381,9 @@ function layoutRun(el, run) {
   const ascent = size * ascentRatio;
   const descent = size * Math.max(0.18, 1.05 - ascentRatio);
   const pad = Math.max(1, size * 0.06);
-  const weight = run.faceLocked ? '400' : run.fontWeight || '400';
-  const style = run.faceLocked ? 'normal' : run.fontStyle || 'normal';
+  const lockedFace = !!(run.faceLocked && !run.userFamily);
+  const weight = lockedFace ? '400' : run.fontWeight || '400';
+  const style = lockedFace ? 'normal' : run.fontStyle || 'normal';
   const family = run.cssFamily || 'Helvetica, Arial, sans-serif';
   const ctx = measureContext();
   ctx.font = `${style} ${weight} ${size}px ${family}`;
@@ -1210,6 +1392,7 @@ function layoutRun(el, run) {
   el.style.fontFamily = family;
   el.style.fontWeight = weight;
   el.style.fontStyle = style;
+  el.style.textDecoration = run.strike ? 'line-through' : 'none';
   el.style.fontKerning = 'none';
   el.style.fontVariantLigatures = 'none';
   el.style.letterSpacing = '0';
@@ -1340,8 +1523,9 @@ function placeRunCover(run) {
   );
   const span = Math.hypot(end[0] - vx, end[1] - vy);
   const size = Math.max(originSize, run.fontSize) * currentViewport.scale;
-  const weight = run.faceLocked ? '400' : run.fontWeight || '400';
-  const style = run.faceLocked ? 'normal' : run.fontStyle || 'normal';
+  const lockedFace = !!(run.faceLocked && !run.userFamily);
+  const weight = lockedFace ? '400' : run.fontWeight || '400';
+  const style = lockedFace ? 'normal' : run.fontStyle || 'normal';
   const family = run.cssFamily || 'Helvetica, Arial, sans-serif';
   const ctx = measureContext();
   ctx.font = `${style} ${weight} ${run.fontSize * currentViewport.scale}px ${family}`;
@@ -1442,7 +1626,12 @@ function renderRun(run) {
     el.dataset.dragged = '0';
     label.blur();
   });
-  label.addEventListener('focus', () => armTextHistory(label));
+  label.addEventListener('focus', () => {
+    selectedRunId = run.id;
+    selectedMarkId = null;
+    armTextHistory(label);
+    syncStyleToolbar();
+  });
   label.addEventListener('beforeinput', () => takeTextHistory(label));
   label.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') event.preventDefault();
@@ -1699,6 +1888,14 @@ function createText(event) {
     text: 'Text',
     fontSize: TEXT_SIZE,
     angle: 0,
+    cssFamily: 'Helvetica, Arial, sans-serif',
+    standard: 'Helvetica',
+    fontWeight: '400',
+    fontStyle: 'normal',
+    color: '#3a2a4a',
+    colorRgb: [58 / 255, 42 / 255, 74 / 255],
+    strike: false,
+    userFamily: 'helvetica',
   };
   marks.push(mark);
   selectedMarkId = mark.id;
@@ -1881,8 +2078,9 @@ async function rasterizeRunPng(run) {
   const size = Math.max(1, run.fontSize * dpr);
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  const weight = run.faceLocked ? '400' : run.fontWeight || '400';
-  const style = run.faceLocked ? 'normal' : run.fontStyle || 'normal';
+  const lockedFace = !!(run.faceLocked && !run.userFamily);
+  const weight = lockedFace ? '400' : run.fontWeight || '400';
+  const style = lockedFace ? 'normal' : run.fontStyle || 'normal';
   const family = run.cssFamily || 'Helvetica, Arial, sans-serif';
   ctx.font = `${style} ${weight} ${size}px ${family}`;
   ctx.fontKerning = 'none';
@@ -1914,6 +2112,15 @@ async function rasterizeRunPng(run) {
   ctx.textBaseline = 'alphabetic';
   ctx.setTransform(scaleX, 0, 0, 1, pad, 0);
   ctx.fillText(text, 0, ascent + pad);
+  if (run.strike) {
+    const mid = ascent + pad - size * 0.28;
+    ctx.lineWidth = Math.max(1, size * 0.07);
+    ctx.strokeStyle = run.color || '#111';
+    ctx.beginPath();
+    ctx.moveTo(0, mid);
+    ctx.lineTo(natural, mid);
+    ctx.stroke();
+  }
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) return null;
   const buffer = new Uint8Array(await blob.arrayBuffer());
@@ -1924,6 +2131,23 @@ async function rasterizeRunPng(run) {
     baseline: (ascent + pad) / dpr,
     pad: pad / dpr,
   };
+}
+
+function drawStrikeLine(page, start, widthPx, fontSize, angleDeg, colorRgb) {
+  if (!(widthPx > 0) || !(fontSize > 0)) return;
+  const rad = ((Number.isFinite(angleDeg) ? angleDeg : 0) * Math.PI) / 180;
+  const lift = fontSize * 0.3;
+  const x0 = start.x - Math.sin(rad) * lift;
+  const y0 = start.y + Math.cos(rad) * lift;
+  const x1 = x0 + Math.cos(rad) * widthPx;
+  const y1 = y0 + Math.sin(rad) * widthPx;
+  const [cr, cg, cb] = colorRgb || [0, 0, 0];
+  page.drawLine({
+    start: { x: x0, y: y0 },
+    end: { x: x1, y: y1 },
+    thickness: Math.max(0.5, fontSize * 0.055),
+    color: rgb(cr, cg, cb),
+  });
 }
 
 async function exportPdf() {
@@ -1984,10 +2208,12 @@ async function exportPdf() {
         );
         const plain = runPlainText(run.text);
         let typedWidth = 0;
-        const raster =
-          plain && (run.faceLocked || findPdfFontBytes(run.baseName, run.fontName))
-            ? await rasterizeRunPng(run)
-            : null;
+        const useRaster =
+          plain &&
+          run.faceLocked &&
+          !run.userFamily &&
+          (run.faceLocked || findPdfFontBytes(run.baseName, run.fontName));
+        const raster = useRaster ? await rasterizeRunPng(run) : null;
         if (raster) typedWidth = Math.max(0, raster.width - raster.pad * 2);
         let runFont = null;
         let safe = '';
@@ -2048,6 +2274,16 @@ async function exportPdf() {
             color: rgb(cr, cg, cb),
             rotate: rot,
           });
+          if (run.strike) {
+            drawStrikeLine(
+              page,
+              start,
+              typedWidth || originWidth,
+              run.fontSize,
+              Number.isFinite(angle) ? angle : 0,
+              [cr, cg, cb]
+            );
+          }
         }
       }
 
@@ -2055,20 +2291,44 @@ async function exportPdf() {
       for (const mark of pageMarks) {
         const angle = degrees(-(mark.angle || 0));
         if (mark.type === 'text') {
-          const safe = fontSafe(font, mark.text || '', { allowNewline: true });
+          const markFont = await embedRunFont(
+            out,
+            {
+              standard: mark.standard || 'Helvetica',
+              baseName: mark.baseName || 'Helvetica',
+              fontName: mark.fontName,
+              fontWeight: mark.fontWeight,
+              fontStyle: mark.fontStyle,
+            },
+            font
+          );
+          const safe = fontSafe(markFont, mark.text || '', { allowNewline: true });
           if (!safe.trim()) continue;
           const lines = safe.split('\n');
           const rad = ((mark.angle || 0) * Math.PI) / 180;
+          const [cr, cg, cb] = mark.colorRgb || [0.23, 0.16, 0.29];
           lines.forEach((line, lineIndex) => {
             if (!line) return;
-            page.drawText(line, {
+            const lineStart = {
               x: mark.x - Math.sin(rad) * mark.fontSize * lineIndex,
               y: mark.y - Math.cos(rad) * mark.fontSize * lineIndex,
+            };
+            page.drawText(line, {
+              x: lineStart.x,
+              y: lineStart.y,
               size: mark.fontSize,
-              font,
-              color: rgb(0.23, 0.16, 0.29),
+              font: markFont,
+              color: rgb(cr, cg, cb),
               rotate: angle,
             });
+            if (mark.strike) {
+              const lineWidth = textWidthSafe(markFont, line, mark.fontSize);
+              drawStrikeLine(page, lineStart, lineWidth, mark.fontSize, mark.angle || 0, [
+                cr,
+                cg,
+                cb,
+              ]);
+            }
           });
         } else if (mark.type === 'highlight') {
           page.drawRectangle({
@@ -2251,10 +2511,15 @@ canvasWrap.addEventListener('drop', (event) => {
   }
 });
 
-['undoBtn', 'redoBtn', 'fontDown', 'fontUp'].forEach((id) => {
-  document.getElementById(id).addEventListener('mousedown', (event) => {
-    event.preventDefault();
-  });
+['undoBtn', 'redoBtn', 'fontDown', 'fontUp', 'boldBtn', 'italicBtn', 'strikeBtn'].forEach(
+  (id) => {
+    document.getElementById(id).addEventListener('mousedown', (event) => {
+      event.preventDefault();
+    });
+  }
+);
+document.getElementById('fontFamily').addEventListener('mousedown', () => {
+  /* keep selectedRunId / selectedMarkId when opening the menu */
 });
 document.getElementById('undoBtn').addEventListener('click', () => {
   undo().catch((err) => console.error(err));
@@ -2264,31 +2529,93 @@ document.getElementById('redoBtn').addEventListener('click', () => {
 });
 
 function bumpFont(delta) {
-  const active = document.activeElement;
-  const runEl = active?.closest?.('.text-run');
-  if (runEl) {
-    const run = runs.find((item) => item.id === Number(runEl.dataset.runId));
-    if (!run) return;
-    pushHistory();
-    run.fontSize = Math.min(96, Math.max(6, run.fontSize + delta));
-    runEl.classList.toggle('edited', runChanged(run));
-    runEl.classList.toggle('deleted', runChanged(run) && !runPlainText(run.text));
-    layoutRun(runEl, run);
-    return;
-  }
-  const mark = marks.find((item) => item.id === selectedMarkId && item.type === 'text');
-  if (!mark) {
-    setStatus('Select text to change its size', 'error');
-    return;
-  }
-  pushHistory();
-  mark.fontSize = Math.min(72, Math.max(8, mark.fontSize + delta));
-  const el = overlay.querySelector(`[data-id="${mark.id}"]`);
-  if (el) layoutMark(el, mark);
+  applyActiveTextStyle((target) => {
+    if (target.kind === 'run') {
+      target.run.fontSize = Math.min(96, Math.max(6, target.run.fontSize + delta));
+    } else {
+      target.mark.fontSize = Math.min(72, Math.max(8, target.mark.fontSize + delta));
+    }
+  });
+}
+
+function unlockRunFaceIfNeeded(run) {
+  if (!run.faceLocked || run.userFamily) return;
+  applyFamilyKey(run, 'helvetica', { isRun: true });
 }
 
 document.getElementById('fontDown').addEventListener('click', () => bumpFont(-2));
 document.getElementById('fontUp').addEventListener('click', () => bumpFont(2));
+
+document.getElementById('fontFamily').addEventListener('change', (event) => {
+  const key = event.target.value;
+  applyActiveTextStyle((target) => {
+    if (target.kind === 'run') applyFamilyKey(target.run, key, { isRun: true });
+    else applyFamilyKey(target.mark, key === 'original' ? 'helvetica' : key);
+  });
+});
+
+document.getElementById('boldBtn').addEventListener('click', () => {
+  applyActiveTextStyle((target) => {
+    const src = target.kind === 'run' ? target.run : target.mark;
+    const lockedFace = target.kind === 'run' && src.faceLocked && !src.userFamily;
+    const currentlyBold = lockedFace
+      ? (src.originWeight || '400') === '700'
+      : (src.fontWeight || '400') === '700';
+    if (target.kind === 'run') unlockRunFaceIfNeeded(src);
+    const next = !currentlyBold;
+    src.fontWeight = next ? '700' : '400';
+    src.standard = standardFontFor(
+      src.baseName || 'Helvetica',
+      next,
+      (src.fontStyle || 'normal') === 'italic'
+    );
+  });
+});
+
+document.getElementById('italicBtn').addEventListener('click', () => {
+  applyActiveTextStyle((target) => {
+    const src = target.kind === 'run' ? target.run : target.mark;
+    const lockedFace = target.kind === 'run' && src.faceLocked && !src.userFamily;
+    const currentlyItalic = lockedFace
+      ? (src.originStyle || 'normal') === 'italic'
+      : (src.fontStyle || 'normal') === 'italic';
+    if (target.kind === 'run') unlockRunFaceIfNeeded(src);
+    const next = !currentlyItalic;
+    src.fontStyle = next ? 'italic' : 'normal';
+    src.standard = standardFontFor(
+      src.baseName || 'Helvetica',
+      (src.fontWeight || '400') === '700',
+      next
+    );
+  });
+});
+
+document.getElementById('strikeBtn').addEventListener('click', () => {
+  applyActiveTextStyle((target) => {
+    const src = target.kind === 'run' ? target.run : target.mark;
+    src.strike = !src.strike;
+  });
+});
+
+let colorStyleHistoryReady = false;
+document.getElementById('textColor').addEventListener('mousedown', () => {
+  colorStyleHistoryReady = true;
+});
+document.getElementById('textColor').addEventListener('input', (event) => {
+  const target = resolveStyleTarget();
+  if (!target) {
+    setStatus('Select text to change its style', 'error');
+    return;
+  }
+  if (colorStyleHistoryReady) {
+    pushHistory();
+    colorStyleHistoryReady = false;
+  }
+  const src = target.kind === 'run' ? target.run : target.mark;
+  src.color = event.target.value;
+  src.colorRgb = rgb01FromHex(event.target.value);
+  refreshStyleTarget(target);
+});
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !signModal.hidden) {
