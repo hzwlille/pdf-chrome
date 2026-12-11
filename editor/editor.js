@@ -842,6 +842,14 @@ function removeMark(id, record = true) {
   paintMarks();
 }
 
+/** Clear existing PDF text (cover original glyphs) or drop an emptied run. */
+function removeRun(run, record = true) {
+  if (applyingHistory || !run) return;
+  if (record) pushHistory();
+  run.text = '';
+  paintMarks();
+}
+
 function paintMarks() {
   overlay.innerHTML = '';
   if (!currentViewport) return;
@@ -1322,13 +1330,38 @@ function placeRunCover(run) {
 function renderRun(run) {
   const el = document.createElement('div');
   el.className = 'text-run';
-  el.contentEditable = 'true';
-  el.spellcheck = false;
   el.dataset.runId = String(run.id);
-  el.title = 'Click to edit, drag to move';
-  el.textContent = run.text;
+  el.title = 'Click to edit, drag to move, × to delete';
   el.classList.toggle('edited', runChanged(run));
+  el.classList.toggle('deleted', runChanged(run) && !runPlainText(run.text));
+
+  const label = document.createElement('div');
+  label.className = 'text-run-label';
+  label.contentEditable = 'true';
+  label.spellcheck = false;
+  label.textContent = run.text;
+
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'mark-remove run-remove';
+  remove.title = 'Delete text';
+  remove.textContent = '×';
+  remove.tabIndex = -1;
+  remove.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  remove.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    removeRun(run);
+  });
+
+  el.appendChild(label);
+  el.appendChild(remove);
+
   el.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('.run-remove')) return;
     if (tool === 'highlight') {
       event.preventDefault();
       startHighlight(event);
@@ -1347,7 +1380,7 @@ function renderRun(run) {
         moved = true;
         el.dataset.dragged = '1';
         pushHistory();
-        el.blur();
+        label.blur();
       }
       const now = pointerVisual(ev);
       const from = visualToSource(currentViewport, startPt.x, startPt.y);
@@ -1355,12 +1388,13 @@ function renderRun(run) {
       run.pdfX = origin.x + (to.x - from.x);
       run.pdfY = origin.y + (to.y - from.y);
       el.classList.toggle('edited', runChanged(run));
+      el.classList.toggle('deleted', runChanged(run) && !runPlainText(run.text));
       layoutRun(el, run);
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      if (!moved) el.focus();
+      if (!moved) label.focus();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -1370,23 +1404,33 @@ function renderRun(run) {
     event.preventDefault();
     event.stopPropagation();
     el.dataset.dragged = '0';
-    el.blur();
+    label.blur();
   });
-  el.addEventListener('focus', () => armTextHistory(el));
-  el.addEventListener('beforeinput', () => takeTextHistory(el));
-  el.addEventListener('keydown', (event) => {
+  label.addEventListener('focus', () => armTextHistory(label));
+  label.addEventListener('beforeinput', () => takeTextHistory(label));
+  label.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') event.preventDefault();
+    if (
+      (event.key === 'Delete' || event.key === 'Backspace') &&
+      !runPlainText(label.innerText) &&
+      !runPlainText(run.text)
+    ) {
+      event.preventDefault();
+      removeRun(run);
+    }
   });
-  el.addEventListener('input', () => {
-    run.text = runPlainText(el.innerText);
+  label.addEventListener('input', () => {
+    run.text = runPlainText(label.innerText);
     el.classList.toggle('edited', runChanged(run));
+    el.classList.toggle('deleted', runChanged(run) && !runPlainText(run.text));
     layoutRun(el, run);
   });
-  el.addEventListener('blur', () => {
+  label.addEventListener('blur', () => {
     textSessionRecorded = false;
-    run.text = runPlainText(el.innerText);
-    if (el.innerText !== run.text) el.textContent = run.text;
+    run.text = runPlainText(label.innerText);
+    if (label.innerText !== run.text) label.textContent = run.text;
     el.classList.toggle('edited', runChanged(run));
+    el.classList.toggle('deleted', runChanged(run) && !runPlainText(run.text));
     layoutRun(el, run);
   });
   layoutRun(el, run);
@@ -2178,13 +2222,15 @@ document.getElementById('redoBtn').addEventListener('click', () => {
 
 function bumpFont(delta) {
   const active = document.activeElement;
-  if (active?.classList?.contains('text-run')) {
-    const run = runs.find((item) => item.id === Number(active.dataset.runId));
+  const runEl = active?.closest?.('.text-run');
+  if (runEl) {
+    const run = runs.find((item) => item.id === Number(runEl.dataset.runId));
     if (!run) return;
     pushHistory();
     run.fontSize = Math.min(96, Math.max(6, run.fontSize + delta));
-    active.classList.toggle('edited', runChanged(run));
-    layoutRun(active, run);
+    runEl.classList.toggle('edited', runChanged(run));
+    runEl.classList.toggle('deleted', runChanged(run) && !runPlainText(run.text));
+    layoutRun(runEl, run);
     return;
   }
   const mark = marks.find((item) => item.id === selectedMarkId && item.type === 'text');
