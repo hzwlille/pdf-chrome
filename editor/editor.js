@@ -371,6 +371,11 @@ function resolveStyleTarget() {
   return null;
 }
 
+function setColorSwatchChip(hex) {
+  const chip = document.getElementById('colorSwatchChip');
+  if (chip) chip.style.background = hex || '#222222';
+}
+
 function syncStyleToolbar() {
   const family = document.getElementById('fontFamily');
   const boldBtn = document.getElementById('boldBtn');
@@ -386,6 +391,7 @@ function syncStyleToolbar() {
     italicBtn.setAttribute('aria-pressed', 'false');
     strikeBtn.setAttribute('aria-pressed', 'false');
     colorInput.value = '#3a2a4a';
+    setColorSwatchChip('#3a2a4a');
     return;
   }
   const key = familyKeyFor(source);
@@ -400,7 +406,9 @@ function syncStyleToolbar() {
   boldBtn.setAttribute('aria-pressed', boldOn ? 'true' : 'false');
   italicBtn.setAttribute('aria-pressed', italicOn ? 'true' : 'false');
   strikeBtn.setAttribute('aria-pressed', source.strike ? 'true' : 'false');
-  colorInput.value = hexFromRgb01(source.colorRgb || rgb01FromHex(source.color || '#222222'));
+  const hex = hexFromRgb01(source.colorRgb || rgb01FromHex(source.color || '#222222'));
+  colorInput.value = hex;
+  setColorSwatchChip(hex);
 }
 
 function refreshStyleTarget(target) {
@@ -2796,12 +2804,18 @@ downloadBtn.addEventListener('click', () => {
   exportPdf();
 });
 
+let zoomRenderTimer = 0;
 function setZoom(next) {
   const zoom = Math.min(3, Math.max(0.5, Math.round(next * 100) / 100));
   if (zoom === userZoom) return;
   userZoom = zoom;
   document.getElementById('zoomLabel').textContent = `${Math.round(userZoom * 100)}%`;
-  if (pdfDoc) renderActive();
+  if (!pdfDoc) return;
+  // Coalesce rapid zoom clicks / trackpad gestures so the page does not tear.
+  window.clearTimeout(zoomRenderTimer);
+  zoomRenderTimer = window.setTimeout(() => {
+    renderActive().catch((err) => console.error(err));
+  }, 40);
 }
 
 document.getElementById('zoomIn').addEventListener('click', () => setZoom(userZoom * 1.15));
@@ -2810,39 +2824,44 @@ document.getElementById('zoomOut').addEventListener('click', () => setZoom(userZ
 canvasWrap.addEventListener(
   'wheel',
   (event) => {
-    const pageBox = event.target.closest?.('.page-image-box');
-    if (pageBox && currentViewport) {
-      const id = Number(pageBox.closest('.page-image')?.dataset.id);
-      const img = pageImages.find((item) => item.id === id && !item.deleted);
-      if (img) {
-        event.preventDefault();
-        selectPageImage(img.id);
-        const now = Date.now();
-        if (now - imageZoomHistoryAt > 500) pushHistory();
-        imageZoomHistoryAt = now;
-        zoomImage(img, event.deltaY < 0 ? 1.08 : 0.92);
-        const el = overlay.querySelector(`.page-image[data-id="${img.id}"]`);
-        if (el) layoutPageImage(el, img);
-        return;
+    // Ctrl/⌘+wheel always zooms the page. Plain wheel over a selected image
+    // resizes that image — never steal zoom when the image is not selected.
+    const pageZoom = event.ctrlKey || event.metaKey;
+    if (!pageZoom && currentViewport) {
+      const pageBox = event.target.closest?.('.page-image-box');
+      if (pageBox) {
+        const id = Number(pageBox.closest('.page-image')?.dataset.id);
+        const img = pageImages.find(
+          (item) => item.id === id && !item.deleted && item.id === selectedPageImageId
+        );
+        if (img) {
+          event.preventDefault();
+          const now = Date.now();
+          if (now - imageZoomHistoryAt > 500) pushHistory();
+          imageZoomHistoryAt = now;
+          zoomImage(img, event.deltaY < 0 ? 1.08 : 0.92);
+          const el = overlay.querySelector(`.page-image[data-id="${img.id}"]`);
+          if (el) layoutPageImage(el, img);
+          return;
+        }
+      }
+      const box = event.target.closest?.('.mark-image');
+      if (box) {
+        const id = Number(box.closest('.mark')?.dataset.id);
+        const mark = marks.find((item) => item.id === id && item.id === selectedMarkId);
+        if (mark) {
+          event.preventDefault();
+          const now = Date.now();
+          if (now - imageZoomHistoryAt > 500) pushHistory();
+          imageZoomHistoryAt = now;
+          zoomImage(mark, event.deltaY < 0 ? 1.08 : 0.92);
+          const el = overlay.querySelector(`[data-id="${mark.id}"]`);
+          if (el) layoutMark(el, mark);
+          return;
+        }
       }
     }
-    const box = event.target.closest?.('.mark-image');
-    if (box && currentViewport) {
-      const id = Number(box.closest('.mark')?.dataset.id);
-      const mark = marks.find((item) => item.id === id);
-      if (mark) {
-        event.preventDefault();
-        selectMark(mark.id);
-        const now = Date.now();
-        if (now - imageZoomHistoryAt > 500) pushHistory();
-        imageZoomHistoryAt = now;
-        zoomImage(mark, event.deltaY < 0 ? 1.08 : 0.92);
-        const el = overlay.querySelector(`[data-id="${mark.id}"]`);
-        if (el) layoutMark(el, mark);
-        return;
-      }
-    }
-    if (!(event.ctrlKey || event.metaKey)) return;
+    if (!pageZoom) return;
     event.preventDefault();
     setZoom(userZoom * (event.deltaY < 0 ? 1.1 : 0.92));
   },
@@ -3004,6 +3023,7 @@ document.getElementById('textColor').addEventListener('input', (event) => {
   const src = target.kind === 'run' ? target.run : target.mark;
   src.color = event.target.value;
   src.colorRgb = rgb01FromHex(event.target.value);
+  setColorSwatchChip(event.target.value);
   refreshStyleTarget(target);
 });
 
