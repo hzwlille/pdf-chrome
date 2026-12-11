@@ -171,9 +171,28 @@ function uid() {
   return nextId;
 }
 
+function asU8(bytes) {
+  if (!bytes) return null;
+  if (bytes instanceof Uint8Array) return bytes;
+  if (bytes instanceof ArrayBuffer) return new Uint8Array(bytes);
+  if (ArrayBuffer.isView(bytes)) {
+    return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  try {
+    return new Uint8Array(bytes);
+  } catch (err) {
+    return null;
+  }
+}
+
 function cloneBytes(bytes) {
-  if (bytes instanceof Uint8Array) return bytes.slice();
-  return new Uint8Array(bytes).slice();
+  const raw = asU8(bytes);
+  return raw ? raw.slice() : new Uint8Array();
+}
+
+function byteLen(bytes) {
+  const raw = asU8(bytes);
+  return raw ? raw.byteLength : 0;
 }
 
 function captureState() {
@@ -570,9 +589,9 @@ async function takeHandoff() {
 }
 
 function serializeSession() {
-  if (!fileBytes?.length) return null;
+  if (!byteLen(fileBytes)) return null;
   return {
-    bytes: fileBytes.slice(),
+    bytes: cloneBytes(fileBytes),
     password: pdfPassword || '',
     name: fileName || 'document.pdf',
     activePage,
@@ -586,12 +605,12 @@ function serializeSession() {
     })),
     marks: marks.map((mark) => ({
       ...mark,
-      bytes: mark.bytes ? mark.bytes.slice() : undefined,
+      bytes: byteLen(mark.bytes) ? cloneBytes(mark.bytes) : undefined,
     })),
     runs: runs.map((run) => ({ ...run })),
     pageImages: pageImages.map((img) => ({
       ...img,
-      bytes: img.bytes ? img.bytes.slice() : undefined,
+      bytes: byteLen(img.bytes) ? cloneBytes(img.bytes) : undefined,
     })),
   };
 }
@@ -646,7 +665,7 @@ async function rehydrateRunFonts() {
 }
 
 async function restoreSession(session) {
-  if (!session?.bytes) return false;
+  if (!byteLen(session?.bytes)) return false;
   await loadDocument(session.bytes, session.password || '', session.name || 'document.pdf', {
     preserveEdits: true,
   });
@@ -654,12 +673,12 @@ async function restoreSession(session) {
   pages = (session.pages || pages).map((page) => ({ ...page }));
   marks = (session.marks || []).map((mark) => ({
     ...mark,
-    bytes: mark.bytes ? mark.bytes.slice() : undefined,
+    bytes: byteLen(mark.bytes) ? cloneBytes(mark.bytes) : undefined,
   }));
   runs = (session.runs || []).map((run) => ({ ...run }));
   pageImages = (session.pageImages || []).map((img) => ({
     ...img,
-    bytes: img.bytes ? img.bytes.slice() : undefined,
+    bytes: byteLen(img.bytes) ? cloneBytes(img.bytes) : undefined,
   }));
   pages.forEach((page) => {
     if (pageImages.some((img) => img.pageId === page.id)) page.imagesReady = true;
@@ -719,7 +738,8 @@ function clearUrlCache() {
 
 function markUrl(mark) {
   if (!urlCache.has(mark.id)) {
-    const blob = new Blob([mark.bytes], { type: mark.mime || 'image/png' });
+    const raw = asU8(mark.bytes) || new Uint8Array();
+    const blob = new Blob([raw], { type: mark.mime || 'image/png' });
     urlCache.set(mark.id, URL.createObjectURL(blob));
   }
   return urlCache.get(mark.id);
@@ -2434,8 +2454,8 @@ async function imageSize(bytes, mime) {
 
 /** Re-encode any clipboard/browser image as PNG so pdf-lib can always embed it. */
 async function normalizeImageToPng(bytes, mimeHint) {
-  const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
-  if (!raw.length) throw new Error('Image data is empty');
+  const raw = asU8(bytes);
+  if (!raw?.byteLength) throw new Error('Image data is empty');
   const hint = mimeHint || 'image/png';
   const blob = new Blob([raw], { type: hint });
   let bitmap;
@@ -2460,8 +2480,8 @@ async function normalizeImageToPng(bytes, mimeHint) {
 }
 
 async function embedPdfImage(out, bytes, mimeHint) {
-  const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
-  if (!raw.length) throw new Error('Image data is empty');
+  const raw = asU8(bytes);
+  if (!raw?.byteLength) throw new Error('Image data is empty');
   if (mimeHint === 'image/jpeg') {
     try {
       return await out.embedJpg(raw);
@@ -2475,6 +2495,34 @@ async function embedPdfImage(out, bytes, mimeHint) {
     const png = await normalizeImageToPng(raw, mimeHint);
     return out.embedPng(png);
   }
+}
+
+function rotateSelectedImage(delta = 90) {
+  const turn = ((delta % 360) + 360) % 360;
+  if (!turn) return false;
+  const mark = marks.find((item) => item.id === selectedMarkId && item.type === 'image');
+  if (mark) {
+    pushHistory();
+    mark.angle = ((mark.angle || 0) + turn) % 360;
+    const el = overlay.querySelector(`[data-id="${mark.id}"]`);
+    if (el) layoutMark(el, mark);
+    else paintMarks();
+    scheduleSessionSave();
+    setStatus('Image rotated', 'success');
+    return true;
+  }
+  const img = pageImages.find((item) => item.id === selectedPageImageId && !item.deleted);
+  if (img) {
+    pushHistory();
+    img.angle = ((img.angle || 0) + turn) % 360;
+    const el = overlay.querySelector(`.page-image[data-id="${img.id}"]`);
+    if (el) layoutPageImage(el, img);
+    else paintMarks();
+    scheduleSessionSave();
+    setStatus('Image rotated', 'success');
+    return true;
+  }
+  return false;
 }
 
 async function placeImageBytes(bytes, mime, preferWidth) {
@@ -2522,18 +2570,18 @@ let imageClipboard = null;
 function selectedImagePayload() {
   if (selectedMarkId != null) {
     const mark = marks.find((item) => item.id === selectedMarkId && item.type === 'image');
-    if (mark?.bytes?.length) {
+    if (byteLen(mark?.bytes)) {
       return {
-        bytes: mark.bytes.slice(),
+        bytes: cloneBytes(mark.bytes),
         mime: mark.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png',
       };
     }
   }
   if (selectedPageImageId != null) {
     const img = pageImages.find((item) => item.id === selectedPageImageId && !item.deleted);
-    if (img?.bytes?.length) {
+    if (byteLen(img?.bytes)) {
       return {
-        bytes: img.bytes.slice(),
+        bytes: cloneBytes(img.bytes),
         mime: img.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png',
       };
     }
@@ -2593,9 +2641,9 @@ async function pasteImageFromDataTransfer(data) {
 }
 
 async function pasteImageFromEditorClipboard() {
-  if (!imageClipboard?.bytes?.length || !pdfDoc || !currentViewport) return false;
+  if (!byteLen(imageClipboard?.bytes) || !pdfDoc || !currentViewport) return false;
   await placeImageBytes(
-    imageClipboard.bytes.slice(),
+    cloneBytes(imageClipboard.bytes),
     imageClipboard.mime || 'image/png',
     180
   );
@@ -2914,15 +2962,19 @@ async function exportPdf() {
           color: rgb(1, 1, 1),
           rotate: oAngle,
         });
-        if (!img.deleted && img.bytes) {
-          const embedded = await embedPdfImage(out, img.bytes, img.mime);
-          page.drawImage(embedded, {
-            x: img.x,
-            y: img.y,
-            width: img.width,
-            height: img.height,
-            rotate: degrees(-(img.angle || 0)),
-          });
+        if (!img.deleted && byteLen(img.bytes)) {
+          try {
+            const embedded = await embedPdfImage(out, img.bytes, img.mime);
+            page.drawImage(embedded, {
+              x: img.x,
+              y: img.y,
+              width: img.width,
+              height: img.height,
+              rotate: degrees(-(img.angle || 0)),
+            });
+          } catch (err) {
+            console.warn('Could not embed page image', img.id, err);
+          }
         }
       }
 
@@ -2980,32 +3032,38 @@ async function exportPdf() {
             rotate: angle,
           });
         } else if (mark.type === 'image') {
-          if (!mark.bytes?.length) {
-            throw new Error('An image on this page has no data to save');
+          if (!byteLen(mark.bytes)) {
+            console.warn('Skipping image mark without bytes', mark.id);
+            continue;
           }
-          const image = await embedPdfImage(out, mark.bytes, mark.mime);
-          // Keep a PNG copy so a later save does not depend on clipboard MIME quirks.
-          if (mark.mime !== 'image/png') {
-            try {
-              mark.bytes = await normalizeImageToPng(mark.bytes, mark.mime);
-              mark.mime = 'image/png';
-            } catch (err) {
-              /* embedded already succeeded */
+          try {
+            const image = await embedPdfImage(out, mark.bytes, mark.mime);
+            // Keep a PNG copy so a later save does not depend on clipboard MIME quirks.
+            if (mark.mime !== 'image/png') {
+              try {
+                mark.bytes = await normalizeImageToPng(mark.bytes, mark.mime);
+                mark.mime = 'image/png';
+              } catch (err) {
+                /* embedded already succeeded */
+              }
             }
+            page.drawImage(image, {
+              x: mark.x,
+              y: mark.y,
+              width: mark.width,
+              height: mark.height,
+              rotate: angle,
+            });
+          } catch (err) {
+            console.warn('Could not embed image mark', mark.id, err);
           }
-          page.drawImage(image, {
-            x: mark.x,
-            y: mark.y,
-            width: mark.width,
-            height: mark.height,
-            rotate: angle,
-          });
         }
       }
     }
 
     const saved = await out.save();
-    downloadBlob(new Blob([saved], { type: 'application/pdf' }), editedName(fileName));
+    const pdfBytes = asU8(saved) || saved;
+    downloadBlob(new Blob([pdfBytes], { type: 'application/pdf' }), editedName(fileName));
     setStatus('Downloaded edited PDF', 'success');
   } catch (err) {
     console.error(err);
@@ -3054,9 +3112,25 @@ window.addEventListener('pointerup', onPointerUp);
 window.addEventListener('pointercancel', onPointerUp);
 
 rotateBtn.addEventListener('click', () => {
+  // If an image is selected, rotate that image; otherwise rotate the page.
+  if (rotateSelectedImage(90)) return;
   rotateActive().catch((err) => {
     console.error(err);
     setStatus('Could not rotate this page', 'error');
+  });
+});
+document.getElementById('rotateImageBtn').addEventListener('mousedown', (event) => {
+  event.preventDefault();
+});
+document.getElementById('rotateImageBtn').addEventListener('click', () => {
+  if (!rotateSelectedImage(90)) {
+    setStatus('Select an image to rotate', 'error');
+  }
+});
+downloadBtn.addEventListener('click', () => {
+  exportPdf().catch((err) => {
+    console.error(err);
+    setStatus(`Could not save this PDF: ${err.message || 'unknown error'}`, 'error');
   });
 });
 duplicateBtn.addEventListener('click', () => {
@@ -3066,9 +3140,6 @@ duplicateBtn.addEventListener('click', () => {
   });
 });
 deleteBtn.addEventListener('click', deleteActive);
-downloadBtn.addEventListener('click', () => {
-  exportPdf();
-});
 
 let zoomRenderTimer = 0;
 function setZoom(next) {
@@ -3186,7 +3257,7 @@ canvasWrap.addEventListener('drop', (event) => {
   }
 });
 
-['undoBtn', 'redoBtn', 'fontDown', 'fontUp', 'boldBtn', 'italicBtn', 'strikeBtn'].forEach(
+['undoBtn', 'redoBtn', 'fontDown', 'fontUp', 'boldBtn', 'italicBtn', 'strikeBtn', 'rotateImageBtn'].forEach(
   (id) => {
     document.getElementById(id).addEventListener('mousedown', (event) => {
       event.preventDefault();
@@ -3324,6 +3395,12 @@ document.addEventListener('keydown', (event) => {
       .catch((err) => console.error(err));
     return;
   }
+  if (!typing && event.key.toLowerCase() === 'r' && !shortcut) {
+    if (rotateSelectedImage(90)) {
+      event.preventDefault();
+      return;
+    }
+  }
   if (event.key === 'Escape') {
     if (selectedMarkId != null || selectedPageImageId != null) {
       selectedMarkId = null;
@@ -3361,7 +3438,7 @@ document.addEventListener('paste', (event) => {
   // While editing text, keep normal text paste unless the clipboard is image-only.
   if (typing && types.includes('text/plain') && !hasImage) return;
   if (typing && types.includes('text/plain') && hasImage) return;
-  if (!hasImage && !imageClipboard?.bytes?.length) return;
+  if (!hasImage && !byteLen(imageClipboard?.bytes)) return;
   if (!hasImage && typing) return;
   event.preventDefault();
   pasteImageFromDataTransfer(event.clipboardData)
@@ -3433,7 +3510,7 @@ document.getElementById('signUse').addEventListener('click', async () => {
 initTheme();
 
 window.addEventListener('pagehide', () => {
-  if (!fileBytes?.length) return;
+  if (!byteLen(fileBytes)) return;
   // Best-effort flush before the tab goes away (refresh/close).
   saveSession().catch(() => {});
 });
