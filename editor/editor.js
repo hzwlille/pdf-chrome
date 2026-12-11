@@ -718,6 +718,73 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+let imageCtxMenu = null;
+
+function hideImageContextMenu() {
+  imageCtxMenu?.remove();
+  imageCtxMenu = null;
+}
+
+function saveImageToDisk(asset) {
+  const bytes = cloneBytes(asset?.bytes);
+  if (!byteLen(bytes)) {
+    setStatus('No image data to save', 'error');
+    return false;
+  }
+  const mime = asset.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+  const ext = mime === 'image/jpeg' ? 'jpg' : 'png';
+  downloadBlob(new Blob([bytes], { type: mime }), `image-${asset.id || 'export'}.${ext}`);
+  setStatus('Image saved', 'success');
+  return true;
+}
+
+function showImageContextMenu(clientX, clientY, asset) {
+  hideImageContextMenu();
+  if (!asset || !byteLen(asset.bytes)) {
+    setStatus('No image data to save', 'error');
+    return;
+  }
+  const menu = document.createElement('div');
+  menu.className = 'image-ctx-menu';
+  menu.setAttribute('role', 'menu');
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.setAttribute('role', 'menuitem');
+  saveBtn.textContent = 'Save image';
+  saveBtn.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    hideImageContextMenu();
+    saveImageToDisk(asset);
+  });
+  menu.appendChild(saveBtn);
+  document.body.appendChild(menu);
+  imageCtxMenu = menu;
+  const pad = 8;
+  const rect = menu.getBoundingClientRect();
+  const left = Math.min(clientX, window.innerWidth - rect.width - pad);
+  const top = Math.min(clientY, window.innerHeight - rect.height - pad);
+  menu.style.left = `${Math.max(pad, left)}px`;
+  menu.style.top = `${Math.max(pad, top)}px`;
+}
+
+function bindImageContextMenu(el, getAsset) {
+  el.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    interaction = null;
+    const asset = getAsset();
+    if (!asset || asset.deleted) return;
+    if (asset.pageId != null) selectPageImage(asset.id);
+    else selectMark(asset.id);
+    showImageContextMenu(event.clientX, event.clientY, asset);
+  });
+}
+
+function isPrimaryPointer(event) {
+  return event.button === 0 || event.buttons === 1;
+}
+
 function editedName(name) {
   const base = String(name || 'document').replace(/\.pdf$/i, '') || 'document';
   return `${base}-edited.pdf`;
@@ -1477,6 +1544,7 @@ function renderPageImage(img) {
       scale.title = 'Drag to resize. Scroll to zoom.';
       box.appendChild(scale);
       scale.addEventListener('pointerdown', (event) => {
+        if (!isPrimaryPointer(event)) return;
         event.preventDefault();
         event.stopPropagation();
         selectPageImage(img.id);
@@ -1489,6 +1557,7 @@ function renderPageImage(img) {
     rotate.title = 'Drag to rotate · snaps to 45° / 90° / 180° · hold Shift for free angle';
     box.appendChild(rotate);
     rotate.addEventListener('pointerdown', (event) => {
+      if (!isPrimaryPointer(event)) return;
       event.preventDefault();
       event.stopPropagation();
       selectPageImage(img.id);
@@ -1499,13 +1568,16 @@ function renderPageImage(img) {
 
   box.addEventListener('pointerdown', (event) => {
     if (event.target.closest('.mark-scale') || event.target.closest('.mark-rotate')) return;
+    if (!isPrimaryPointer(event)) return;
     event.preventDefault();
     event.stopPropagation();
+    hideImageContextMenu();
     selectPageImage(img.id);
     const pt = pointerVisual(event);
     if (!img.deleted && nearCorner(img, pt)) beginScale(event, img, 'pageImage');
     else beginMove(event, img, 'pageImage');
   });
+  bindImageContextMenu(box, () => pageImages.find((item) => item.id === img.id) || img);
 
   layoutPageImage(el, img);
   return el;
@@ -2222,6 +2294,7 @@ function renderMark(mark) {
         scale.title = 'Drag to resize. Scroll to zoom.';
         box.appendChild(scale);
         scale.addEventListener('pointerdown', (event) => {
+          if (!isPrimaryPointer(event)) return;
           event.preventDefault();
           event.stopPropagation();
           selectMark(mark.id);
@@ -2234,11 +2307,13 @@ function renderMark(mark) {
       rotate.title = 'Drag to rotate · snaps to 45° / 90° / 180° · hold Shift for free angle';
       box.appendChild(rotate);
       rotate.addEventListener('pointerdown', (event) => {
+        if (!isPrimaryPointer(event)) return;
         event.preventDefault();
         event.stopPropagation();
         selectMark(mark.id);
         beginRotate(event, mark);
       });
+      bindImageContextMenu(box, () => marks.find((item) => item.id === mark.id) || mark);
     }
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -2255,8 +2330,10 @@ function renderMark(mark) {
       ) {
         return;
       }
+      if (!isPrimaryPointer(event)) return;
       event.preventDefault();
       event.stopPropagation();
+      hideImageContextMenu();
       selectMark(mark.id);
       const pt = pointerVisual(event);
       if (mark.type === 'image' && nearCorner(mark, pt)) beginScale(event, mark);
@@ -2274,6 +2351,7 @@ function renderMark(mark) {
 }
 
 function beginMove(event, mark, target = 'mark') {
+  if (!isPrimaryPointer(event)) return;
   const start = pointerVisual(event);
   interaction = {
     kind: 'move',
@@ -2320,6 +2398,7 @@ function zoomImage(mark, factor) {
 }
 
 function beginScale(event, mark, target = 'mark') {
+  if (!isPrimaryPointer(event)) return;
   const pt = pointerVisual(event);
   const corners = imageCorners(mark);
   let closest = corners[0];
@@ -2355,6 +2434,7 @@ function pointerOverlayAngle(event, cx, cy) {
 }
 
 function beginRotate(event, mark, target = 'mark') {
+  if (!isPrimaryPointer(event)) return;
   const center = imageCenterVisual(mark);
   interaction = {
     kind: 'rotate',
@@ -3251,6 +3331,11 @@ overlay.addEventListener('pointerdown', (event) => {
 window.addEventListener('pointermove', onPointerMove);
 window.addEventListener('pointerup', onPointerUp);
 window.addEventListener('pointercancel', onPointerUp);
+document.addEventListener('pointerdown', (event) => {
+  if (imageCtxMenu && !imageCtxMenu.contains(event.target)) hideImageContextMenu();
+});
+window.addEventListener('blur', hideImageContextMenu);
+window.addEventListener('scroll', hideImageContextMenu, true);
 
 rotateBtn.addEventListener('click', () => {
   rotateActive().catch((err) => {
@@ -3531,6 +3616,10 @@ document.addEventListener('keydown', (event) => {
     }
   }
   if (event.key === 'Escape') {
+    if (imageCtxMenu) {
+      hideImageContextMenu();
+      return;
+    }
     if (selectedMarkId != null || selectedPageImageId != null) {
       selectedMarkId = null;
       selectedPageImageId = null;
