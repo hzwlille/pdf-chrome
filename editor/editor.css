@@ -523,18 +523,6 @@ label {
   outline: 1px solid var(--accent-strong);
 }
 
-.text-run .run-remove {
-  top: -22px;
-  right: -6px;
-  z-index: 5;
-}
-
-.text-run:hover .run-remove,
-.text-run:focus-within .run-remove,
-.text-run.deleted .run-remove {
-  display: block;
-}
-
 .text-run.deleted {
   outline: 1px dashed var(--accent-strong);
   z-index: 4;
@@ -572,9 +560,7 @@ label {
   outline: 1px dashed var(--accent-strong);
 }
 
-.page-image.selected .mark-scale,
-.page-image.selected .mark-remove,
-.page-image:hover .mark-remove {
+.page-image.selected .mark-scale {
   display: block;
 }
 

@@ -1289,7 +1289,7 @@ function renderPageImage(img) {
   el.classList.toggle('changed', pageImageChanged(img));
   el.classList.toggle('deleted', !!img.deleted);
   el.dataset.id = String(img.id);
-  el.title = 'Drag to move, corners to resize, scroll to zoom, × to remove';
+  el.title = 'Drag to move, corners to resize, scroll to zoom, Delete to remove';
 
   const box = document.createElement('div');
   box.className = 'page-image-box';
@@ -1315,27 +1315,16 @@ function renderPageImage(img) {
       });
     });
   }
-  const remove = document.createElement('button');
-  remove.type = 'button';
-  remove.className = 'mark-remove';
-  remove.title = 'Remove image';
-  remove.textContent = '×';
-  box.appendChild(remove);
   el.appendChild(box);
 
   box.addEventListener('pointerdown', (event) => {
-    if (event.target.closest('.mark-remove') || event.target.closest('.mark-scale')) return;
+    if (event.target.closest('.mark-scale')) return;
     event.preventDefault();
     event.stopPropagation();
     selectPageImage(img.id);
     const pt = pointerVisual(event);
     if (!img.deleted && nearCorner(img, pt)) beginScale(event, img, 'pageImage');
     else beginMove(event, img, 'pageImage');
-  });
-  remove.addEventListener('pointerdown', (event) => event.stopPropagation());
-  remove.addEventListener('click', (event) => {
-    event.stopPropagation();
-    removePageImage(img.id);
   });
 
   layoutPageImage(el, img);
@@ -1891,7 +1880,7 @@ function renderRun(run) {
   const el = document.createElement('div');
   el.className = 'text-run';
   el.dataset.runId = String(run.id);
-  el.title = 'Click to edit, drag to move, × to delete';
+  el.title = 'Click to edit, drag to move';
   el.classList.toggle('edited', runChanged(run));
   el.classList.toggle('deleted', runChanged(run) && !runPlainText(run.text));
 
@@ -1901,28 +1890,9 @@ function renderRun(run) {
   label.spellcheck = false;
   label.textContent = run.text;
 
-  const remove = document.createElement('button');
-  remove.type = 'button';
-  remove.className = 'mark-remove run-remove';
-  remove.title = 'Delete text';
-  remove.textContent = '×';
-  remove.tabIndex = -1;
-  // Delete on pointerdown so blur cannot restore the previous string first.
-  remove.addEventListener('pointerdown', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    removeRun(run);
-  });
-  remove.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-  });
-
   el.appendChild(label);
-  el.appendChild(remove);
 
   el.addEventListener('pointerdown', (event) => {
-    if (event.target.closest('.run-remove')) return;
     if (tool === 'highlight') {
       event.preventDefault();
       startHighlight(event);
