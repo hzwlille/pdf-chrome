@@ -978,38 +978,124 @@ async function describeFont(page, fontName, style) {
   return info;
 }
 
+function channelByte(value, scale01) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  const raw = scale01 ? n * 255 : n;
+  return Math.max(0, Math.min(255, Math.round(raw)));
+}
+
 function textColor(values) {
-  const r = Math.max(0, Math.min(255, Math.round(values?.[0] ?? 0)));
-  const g = Math.max(0, Math.min(255, Math.round(values?.[1] ?? 0)));
-  const b = Math.max(0, Math.min(255, Math.round(values?.[2] ?? 0)));
+  const list = Array.isArray(values) ? values.filter((v) => Number.isFinite(Number(v))) : [];
+  // pdf.js may give 0–1 or 0–255 depending on the operator path
+  const scale01 = list.length > 0 && list.every((v) => Number(v) >= 0 && Number(v) <= 1);
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (list.length >= 3) {
+    r = channelByte(list[0], scale01);
+    g = channelByte(list[1], scale01);
+    b = channelByte(list[2], scale01);
+  } else if (list.length === 1) {
+    r = g = b = channelByte(list[0], scale01);
+  }
   return { css: `rgb(${r}, ${g}, ${b})`, rgb: [r / 255, g / 255, b / 255] };
+}
+
+function colorLuminance(rgb01) {
+  const [r, g, b] = rgb01 || [0, 0, 0];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 function glyphText(arg) {
   const list = Array.isArray(arg?.[0]) ? arg[0] : Array.isArray(arg) ? arg : [];
   let text = '';
   list.forEach((glyph) => {
-    if (glyph && typeof glyph === 'object' && glyph.unicode) text += glyph.unicode;
+    if (typeof glyph === 'string') text += glyph;
+    else if (glyph && typeof glyph === 'object' && glyph.unicode) text += glyph.unicode;
   });
   return text;
 }
 
+function normalizeShowText(text) {
+  return String(text || '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 async function textShows(page) {
   const op = await page.getOperatorList();
+  // Prefer pdf.js OPS ids when present; fall back to the 3.11 numeric codes.
+  const OPS = pdfjsLib.OPS || {};
+  const FILL_RGB = OPS.setFillRGBColor ?? 59;
+  const FILL_GRAY = OPS.setFillGray ?? 57;
+  const FILL_CMYK = OPS.setFillCMYKColor ?? 61;
+  const SET_FONT = OPS.setFont ?? 37;
+  const SHOW = new Set([
+    OPS.showText ?? 44,
+    OPS.showSpacedText ?? 45,
+    OPS.nextLineShowText ?? 46,
+    OPS.nextLineSetSpacingShowText ?? 47,
+  ]);
   let color = [0, 0, 0];
   let fontName = '';
   const shows = [];
   for (let i = 0; i < op.fnArray.length; i += 1) {
     const fn = op.fnArray[i];
     const arg = op.argsArray[i];
-    if (fn === 59 && arg) color = [arg[0], arg[1], arg[2]];
-    else if (fn === 37 && arg) fontName = arg[0];
-    else if (fn === 44 || fn === 45 || fn === 46 || fn === 47) {
+    if (fn === FILL_RGB && arg) {
+      color = [arg[0], arg[1], arg[2]];
+    } else if (fn === FILL_GRAY && arg) {
+      const g = arg[0];
+      color = [g, g, g];
+    } else if (fn === FILL_CMYK && arg) {
+      const [c, m, y, k] = arg;
+      color = [(1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)];
+    } else if (fn === SET_FONT && arg) {
+      fontName = arg[0];
+    } else if (SHOW.has(fn)) {
       const text = glyphText(arg);
-      if (text.trim()) shows.push({ text, color: color.slice(), fontName });
+      if (normalizeShowText(text)) {
+        shows.push({
+          text,
+          key: normalizeShowText(text),
+          color: color.slice(),
+          fontName,
+        });
+      }
     }
   }
   return shows;
+}
+
+function matchShow(shows, showIndex, itemText) {
+  const key = normalizeShowText(itemText);
+  if (!key) return { show: null, nextIndex: showIndex };
+  let show = shows[showIndex];
+  if (show && show.key === key) return { show, nextIndex: showIndex + 1 };
+  const window = shows.slice(showIndex, showIndex + 12);
+  let found = window.findIndex((entry) => entry.key === key);
+  if (found < 0) {
+    found = window.findIndex(
+      (entry) =>
+        key.startsWith(entry.key) ||
+        entry.key.startsWith(key) ||
+        key.includes(entry.key) ||
+        entry.key.includes(key)
+    );
+  }
+  if (found >= 0) {
+    return { show: window[found], nextIndex: showIndex + found + 1 };
+  }
+  // Last resort: search a bit behind (joined/split runs can desync the cursor)
+  const back = shows.slice(Math.max(0, showIndex - 6), showIndex + 24);
+  const backFound = back.find((entry) => entry.key === key);
+  if (backFound) {
+    const absolute = shows.indexOf(backFound);
+    return { show: backFound, nextIndex: absolute >= 0 ? absolute + 1 : showIndex };
+  }
+  return { show: null, nextIndex: showIndex };
 }
 
 async function ensureRuns(meta) {
@@ -1020,19 +1106,13 @@ async function ensureRuns(meta) {
   let showIndex = 0;
   for (const item of content.items) {
     if (!item.str || !String(item.str).trim()) continue;
-    let show = shows[showIndex];
-    if (!show || show.text !== item.str) {
-      const found = shows.slice(showIndex, showIndex + 6).findIndex((entry) => entry.text === item.str);
-      if (found >= 0) {
-        showIndex += found;
-        show = shows[showIndex];
-      }
-    }
-    if (show && show.text === item.str) showIndex += 1;
+    const matched = matchShow(shows, showIndex, item.str);
+    const show = matched.show;
+    showIndex = matched.nextIndex;
     const fontName = show?.fontName || item.fontName;
     const style = content.styles[fontName] || content.styles[item.fontName];
     const info = await describeFont(page, fontName, style);
-    const color = textColor(show?.color);
+    const color = textColor(show?.color ?? [0, 0, 0]);
     const transform = item.transform;
     const fontSize = Math.hypot(transform[2], transform[3]) || item.height || 12;
     const length = Math.hypot(transform[0], transform[1]) || 1;
@@ -1111,7 +1191,15 @@ function layoutRun(el, run) {
   el.style.fontKerning = 'none';
   el.style.fontVariantLigatures = 'none';
   el.style.caretColor = run.color || '#222';
-  el.style.color = runChanged(run) ? run.color || '#111' : 'transparent';
+  if (runChanged(run)) {
+    const plate = coverColorFor(run);
+    run.coverRgb = plate.rgb;
+    el.style.color = run.color || '#111';
+    el.style.background = plate.css;
+  } else {
+    el.style.color = 'transparent';
+    el.style.background = 'transparent';
+  }
   el.style.top = `${vy - ascent - pad}px`;
   el.style.paddingTop = `${pad}px`;
   el.style.height = `${ascent + descent + pad * 2}px`;
@@ -1137,6 +1225,58 @@ function layoutRun(el, run) {
   placeRunCover(run);
 }
 
+function samplePageRgb(cssX, cssY) {
+  if (!pageCanvas || !currentViewport) return null;
+  const dpr = pageCanvas.width / Math.max(1, currentViewport.width);
+  const x = Math.max(0, Math.min(pageCanvas.width - 1, Math.floor(cssX * dpr)));
+  const y = Math.max(0, Math.min(pageCanvas.height - 1, Math.floor(cssY * dpr)));
+  try {
+    const data = pageCanvas.getContext('2d').getImageData(x, y, 1, 1).data;
+    return [data[0] / 255, data[1] / 255, data[2] / 255];
+  } catch (err) {
+    return null;
+  }
+}
+
+function coverColorFor(run) {
+  const textRgb = run.colorRgb || [0, 0, 0];
+  if (colorLuminance(textRgb) <= 0.82) {
+    return { css: '#ffffff', rgb: [1, 1, 1] };
+  }
+  // Near-white text sits on a dark/colored plate — a white cover would erase it.
+  if (currentViewport) {
+    const originX = run.originX ?? run.pdfX;
+    const originY = run.originY ?? run.pdfY;
+    const [vx, vy] = currentViewport.convertToViewportPoint(originX, originY);
+    const size = (run.originSize ?? run.fontSize) * currentViewport.scale;
+    const samples = [
+      samplePageRgb(vx - 5, vy + size * 0.28),
+      samplePageRgb(vx + 3, vy + size * 0.4),
+      samplePageRgb(vx - 8, vy - size * 0.05),
+    ].filter(Boolean);
+    if (samples.length) {
+      const avg = [0, 0, 0];
+      samples.forEach((s) => {
+        avg[0] += s[0];
+        avg[1] += s[1];
+        avg[2] += s[2];
+      });
+      const n = samples.length;
+      let rgb01 = [avg[0] / n, avg[1] / n, avg[2] / n];
+      if (colorLuminance(rgb01) > 0.85) {
+        rgb01 = [74 / 255, 32 / 255, 96 / 255];
+      }
+      const [r, g, b] = rgb01.map((v) => Math.round(v * 255));
+      return { css: `rgb(${r}, ${g}, ${b})`, rgb: rgb01 };
+    }
+  }
+  if (run.coverRgb) {
+    const [r, g, b] = run.coverRgb.map((v) => Math.round(v * 255));
+    return { css: `rgb(${r}, ${g}, ${b})`, rgb: run.coverRgb };
+  }
+  return { css: 'rgb(74, 32, 96)', rgb: [74 / 255, 32 / 255, 96 / 255] };
+}
+
 function placeRunCover(run) {
   if (!overlay || !currentViewport) return;
   let cover = overlay.querySelector(`[data-cover="${run.id}"]`);
@@ -1150,6 +1290,9 @@ function placeRunCover(run) {
     cover.dataset.cover = String(run.id);
     overlay.prepend(cover);
   }
+  const plate = coverColorFor(run);
+  run.coverRgb = plate.rgb;
+  cover.style.background = plate.css;
   const originX = run.originX ?? run.pdfX;
   const originY = run.originY ?? run.pdfY;
   const originSize = run.originSize ?? run.fontSize;
@@ -1781,12 +1924,14 @@ async function exportPdf() {
           cover.width > 0 &&
           cover.height > 0
         ) {
+          const plate = run.coverRgb || coverColorFor(run).rgb;
+          run.coverRgb = plate;
           page.drawRectangle({
             x: cover.x,
             y: cover.y,
             width: cover.width,
             height: cover.height,
-            color: rgb(1, 1, 1),
+            color: rgb(plate[0], plate[1], plate[2]),
           });
         }
         const start = sourceToVisual(view, run.pdfX, run.pdfY);

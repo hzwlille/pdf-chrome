@@ -12,6 +12,7 @@ Fix empty-text download crash and keep edited CV lines closer to the original fa
 - Empty overlays are skipped; the original letters are still covered when a line is cleared
 - Edited runs use the PDF’s FontFace for on-screen editing without synthetic bold
 - Export stamps edited runs via a FontFace raster when the embedded subset cannot be re-embedded with pdf-lib
+- Text color is matched more reliably (trim/gray/CMYK); light text covers with the plate color instead of white
 
 ## [1.1.1] — 2026-12-11
 

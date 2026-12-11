@@ -513,10 +513,6 @@ label {
   z-index: 4;
 }
 
-.text-run.moved {
-  background: #fff;
-}
-
 .run-cover {
   position: absolute;
   z-index: 1;
