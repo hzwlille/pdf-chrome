@@ -8,7 +8,8 @@
     "validate:store": "node scripts/validate-store.mjs",
     "package:store": "bash scripts/package-store.sh",
     "release:store": "bash scripts/release-store.sh",
-    "store:assets": "bash scripts/store-assets.sh"
+    "store:assets": "bash scripts/store-assets.sh",
+    "store:screenshots": "bash scripts/store-screenshots.sh"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",

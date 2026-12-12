@@ -1,3 +1,7 @@
-Add PNG screenshots here before Chrome Web Store upload (1280×800 recommended).
+Store screenshots (1280×800 PNG). Regenerate with:
 
-See store/LISTING.md for what to capture.
+```bash
+npm run store:screenshots
+```
+
+Upload order matches filenames / LISTING.md.

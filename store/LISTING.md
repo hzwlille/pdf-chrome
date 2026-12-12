@@ -8,42 +8,59 @@ Smart Alanni PDF Tools
 
 ## Summary (max ~132 characters)
 
-Compress, merge, split, and edit PDFs in your browser. Files stay on your device — private, fast, no upload.
+```
+Compress, merge, split & edit PDFs in Chrome. 100% local — private, fast, no upload.
+```
+
+(92 characters)
 
 ## Description
 
-Smart Alanni PDF Tools helps you work with PDF files quickly and privately. Everything runs locally in your browser — your documents are never uploaded to a server.
+Chrome Web Store descriptions are plain text (no Markdown). Copy everything below the line.
 
-**Compress**
-- Smart hybrid compression: text pages stay sharp and selectable; scanned/image pages are optimized as JPEG
-- Three quality levels: Light, Balanced, Smaller
-- Estimated output size before you download
-- Before/after file size shown when done
+---
 
-**Merge**
-- Combine multiple PDFs into one file
-- Drag to reorder pages before merging
+Smart Alanni PDF Tools — compress, merge, split, and edit PDFs without leaving Chrome.
 
-**Split**
-- Split a PDF into separate files (one per page)
-- Download all pages as a ZIP archive
+Your files never leave your device. No account. No upload. No tracking.
 
-**Edit**
-- Open a full editor tab from the popup
-- Rotate, duplicate, delete, and reorder pages
-- Add Latin text, highlights, a drawn signature, or a PNG/JPEG image
-- Edit existing text (font, bold, italic, color) and move or resize images already in the PDF
-- Download the edited PDF to your device
+WHY PEOPLE USE IT
+• Keep resumes, contracts, and scans private while you shrink or edit them
+• Finish common PDF tasks in one extension instead of three websites
+• Get a clean download when you are done — nothing stored in the cloud
 
-**Other**
-- Password-protected PDF support
-- Three color themes (Pink, Sky, Peach)
-- No account required
+COMPRESS
+• Hybrid compression keeps text sharp and selectable
+• Scanned or photo pages are optimized carefully
+• Choose Light, Balanced, or Smaller
+• See an estimated size before you download, then before/after sizes when finished
 
-**Privacy**
-All PDF processing happens on your device. We do not collect personal data or file contents.
+MERGE
+• Combine several PDFs into one file
+• Drag to reorder before you merge
 
-Privacy policy: https://github.com/hzwlille/pdf-chrome/blob/main/docs/privacy-policy.html
+SPLIT
+• Split a PDF into one file per page
+• Download everything as a ZIP
+
+EDIT
+• Open a full editor tab from the popup
+• Rotate, duplicate, delete, and reorder pages
+• Add text, highlights, a drawn signature, or a PNG/JPEG
+• Edit existing text: font, size, bold, italic, strikethrough, color
+• Move, resize, and rotate images already in the PDF
+• Copy, paste, or right-click → Save image
+• Undo / redo, zoom, and download as {name}-edited.pdf
+
+PRIVACY & THEMES
+• Password-protected PDFs supported
+• Three color themes: Pink, Sky, Peach
+• Only the storage permission (theme preference)
+• Privacy policy: https://github.com/hzwlille/pdf-chrome/blob/main/docs/privacy-policy.html
+
+Built for people who want PDF tools that stay on their laptop.
+
+---
 
 ## Category
 
@@ -86,14 +103,20 @@ https://github.com/hzwlille/pdf-chrome/issues
 https://github.com/hzwlille/pdf-chrome
 ```
 
-## Screenshots (capture before upload)
+## Screenshots (1280×800 PNG)
 
-1. Compress tab with PDF loaded
-2. Merge tab with 2+ files
-3. Split tab
-4. Editor page with a page open
+Generate with:
 
-Recommended: **1280×800** PNG. Save under `store/screenshots/`.
+```bash
+npm run store:screenshots
+```
+
+Upload in this order (captions optional in the dashboard):
+
+1. `store/screenshots/01-compress.png` — Compress tab, local & private
+2. `store/screenshots/02-merge.png` — Merge with reorderable files
+3. `store/screenshots/03-edit.png` — Full PDF editor with text & image tools
+4. `store/screenshots/04-privacy.png` — Privacy / on-device processing highlight
 
 ## Promotional tile
 

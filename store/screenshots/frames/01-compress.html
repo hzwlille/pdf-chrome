@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Compress screenshot</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 1280px;
+        height: 800px;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: linear-gradient(145deg, #fff5f8 0%, #f3ecff 48%, #e8f0ff 100%);
+        color: #4a3f55;
+      }
+      .frame {
+        display: grid;
+        grid-template-columns: 1fr 420px;
+        gap: 48px;
+        align-items: center;
+        height: 100%;
+        padding: 56px 72px;
+        box-sizing: border-box;
+      }
+      .copy h1 {
+        margin: 0 0 14px;
+        font-size: 46px;
+        line-height: 1.1;
+        letter-spacing: -0.03em;
+        color: #6b4c8a;
+      }
+      .copy p {
+        margin: 0 0 22px;
+        font-size: 20px;
+        line-height: 1.45;
+        color: #7a668c;
+        max-width: 28ch;
+      }
+      .pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .pill {
+        padding: 8px 14px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid #e8b4d4;
+        font-size: 14px;
+        font-weight: 600;
+        color: #6b4c8a;
+      }
+      .popup {
+        width: 380px;
+        padding: 16px;
+        border-radius: 20px;
+        background: linear-gradient(160deg, #fff5f8 0%, #f3ecff 100%);
+        box-shadow: 0 24px 60px rgba(120, 70, 140, 0.22);
+        border: 1px solid rgba(232, 180, 212, 0.8);
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      .header img {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+      }
+      .header h2 {
+        margin: 0;
+        font-size: 16px;
+        color: #6b4c8a;
+      }
+      .header p {
+        margin: 0;
+        font-size: 12px;
+        color: #a87bb5;
+      }
+      .tabs {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 4px;
+        margin-bottom: 14px;
+      }
+      .tab {
+        padding: 8px 4px;
+        border: none;
+        border-radius: 10px;
+        background: transparent;
+        color: #9b7aab;
+        font: 600 12px/1 inherit;
+      }
+      .tab.active {
+        background: rgba(232, 180, 212, 0.55);
+        color: #6b4c8a;
+      }
+      .file {
+        padding: 12px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.75);
+        border: 1px solid #e8b4d4;
+        margin-bottom: 12px;
+      }
+      .file strong {
+        display: block;
+        font-size: 13px;
+        margin-bottom: 2px;
+      }
+      .file span {
+        font-size: 12px;
+        color: #9b7aab;
+      }
+      .opt {
+        display: block;
+        padding: 10px 12px;
+        margin-bottom: 8px;
+        border-radius: 12px;
+        border: 1px solid #e8b4d4;
+        background: rgba(255, 255, 255, 0.55);
+        font-size: 13px;
+      }
+      .opt.on {
+        border-color: #c77dba;
+        background: rgba(232, 180, 212, 0.45);
+      }
+      .opt small {
+        display: block;
+        color: #9b7aab;
+        margin-top: 2px;
+      }
+      .btn {
+        width: 100%;
+        margin-top: 8px;
+        padding: 12px;
+        border: none;
+        border-radius: 12px;
+        color: #fff;
+        font: 700 14px/1 inherit;
+        background: linear-gradient(135deg, #e891c0, #b87fd4);
+        box-shadow: 0 8px 18px rgba(180, 100, 170, 0.28);
+      }
+      .status {
+        margin-top: 10px;
+        text-align: center;
+        font-size: 12px;
+        color: #3d7a4f;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="frame">
+      <div class="copy">
+        <h1>Compress PDFs without uploading</h1>
+        <p>Shrink scans and documents in Chrome. Text stays sharp. Files stay on your device.</p>
+        <div class="pills">
+          <span class="pill">Hybrid compression</span>
+          <span class="pill">Size estimate first</span>
+          <span class="pill">100% local</span>
+        </div>
+      </div>
+      <div class="popup">
+        <div class="header">
+          <img src="../../../icons/icon48.png" alt="" />
+          <div>
+            <h2>Smart Alanni</h2>
+            <p>PDF Tools</p>
+          </div>
+        </div>
+        <div class="tabs">
+          <button class="tab active" type="button">Compress</button>
+          <button class="tab" type="button">Merge</button>
+          <button class="tab" type="button">Split</button>
+          <button class="tab" type="button">Edit</button>
+        </div>
+        <div class="file">
+          <strong>resume-2026.pdf</strong>
+          <span>2.4 MB · text + images</span>
+        </div>
+        <label class="opt">Light — best quality</label>
+        <label class="opt on">Balanced — recommended<small>Est. ~1.1 MB</small></label>
+        <label class="opt">Smaller — more savings</label>
+        <button class="btn" type="button">Compress & Download</button>
+        <p class="status">Ready · private on this device</p>
+      </div>
+    </div>
+  </body>
+</html>

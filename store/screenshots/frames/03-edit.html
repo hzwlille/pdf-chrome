@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Edit screenshot</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 1280px;
+        height: 800px;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: #f6f0f8;
+        color: #4a3f55;
+      }
+      .shell {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+      }
+      .topbar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 16px;
+        background: linear-gradient(90deg, #fff5f8, #f3ecff);
+        border-bottom: 1px solid #e8b4d4;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 150px;
+      }
+      .brand img {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+      }
+      .brand h1 {
+        margin: 0;
+        font-size: 14px;
+        color: #6b4c8a;
+      }
+      .brand p {
+        margin: 0;
+        font-size: 11px;
+        color: #a87bb5;
+      }
+      .tools,
+      .styles,
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .tools {
+        margin-left: 8px;
+      }
+      .chip {
+        padding: 6px 10px;
+        border-radius: 8px;
+        border: 1px solid #e8b4d4;
+        background: #fff;
+        font: 600 12px/1 inherit;
+        color: #6b4c8a;
+      }
+      .chip.on {
+        background: rgba(232, 180, 212, 0.55);
+      }
+      .styles {
+        margin-left: auto;
+      }
+      .actions .primary {
+        border: none;
+        background: linear-gradient(135deg, #e891c0, #b87fd4);
+        color: #fff;
+      }
+      .workspace {
+        display: grid;
+        grid-template-columns: 180px 1fr;
+        flex: 1;
+        min-height: 0;
+      }
+      .sidebar {
+        padding: 14px;
+        background: rgba(255, 255, 255, 0.65);
+        border-right: 1px solid #e8b4d4;
+      }
+      .sidebar h3 {
+        margin: 0 0 10px;
+        font-size: 12px;
+        color: #9b7aab;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .thumb {
+        height: 120px;
+        margin-bottom: 10px;
+        border-radius: 10px;
+        border: 2px solid #c77dba;
+        background: #fff;
+        box-shadow: 0 6px 16px rgba(180, 100, 170, 0.12);
+        padding: 10px;
+        font-size: 10px;
+        color: #9b7aab;
+      }
+      .page {
+        position: relative;
+        margin: 24px auto;
+        width: 620px;
+        height: 820px;
+        transform: scale(0.78);
+        transform-origin: top center;
+        background: #fff;
+        border-radius: 4px;
+        box-shadow: 0 18px 48px rgba(80, 40, 100, 0.16);
+        padding: 48px 56px;
+        box-sizing: border-box;
+      }
+      .page h2 {
+        margin: 0 0 8px;
+        font-size: 28px;
+        color: #3a2a4a;
+      }
+      .page .muted {
+        margin: 0 0 28px;
+        color: #8a7a96;
+        font-size: 13px;
+      }
+      .line {
+        height: 12px;
+        border-radius: 6px;
+        background: #ece6f2;
+        margin-bottom: 12px;
+      }
+      .line.short {
+        width: 62%;
+      }
+      .edit {
+        display: inline-block;
+        margin: 8px 0 18px;
+        padding: 4px 6px;
+        border: 1px dashed #c77dba;
+        border-radius: 4px;
+        color: #6b4c8a;
+        font: 700 18px/1.2 Georgia, 'Times New Roman', serif;
+        background: rgba(255, 245, 248, 0.9);
+      }
+      .photo {
+        position: absolute;
+        right: 56px;
+        top: 210px;
+        width: 150px;
+        height: 150px;
+        border-radius: 8px;
+        outline: 1px dashed #c77dba;
+        background:
+          linear-gradient(135deg, #f7d9ea, #d7c2f2),
+          radial-gradient(circle at 35% 30%, #fff8, transparent 40%);
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+      }
+      .photo::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        top: -28px;
+        width: 12px;
+        height: 12px;
+        border: 2px solid #fff;
+        border-radius: 50%;
+        background: #d48ec4;
+        transform: translateX(-50%);
+        box-shadow: 0 10px 0 -5px #d48ec4;
+      }
+      .banner {
+        position: absolute;
+        left: 24px;
+        bottom: 22px;
+        padding: 10px 14px;
+        border-radius: 12px;
+        background: rgba(40, 28, 52, 0.82);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <img src="../../../icons/icon48.png" alt="" />
+          <div>
+            <h1>Smart Alanni</h1>
+            <p>resume-2026.pdf</p>
+          </div>
+        </div>
+        <div class="tools">
+          <span class="chip on">Text</span>
+          <span class="chip">Highlight</span>
+          <span class="chip">Sign</span>
+          <span class="chip">Image</span>
+        </div>
+        <div class="styles">
+          <span class="chip">A−</span>
+          <span class="chip">A+</span>
+          <span class="chip">Helvetica</span>
+          <span class="chip on">B</span>
+          <span class="chip">I</span>
+          <span class="chip">S</span>
+        </div>
+        <div class="actions">
+          <span class="chip">Open PDF</span>
+          <span class="chip primary">Download</span>
+        </div>
+      </header>
+      <div class="workspace">
+        <aside class="sidebar">
+          <h3>Pages</h3>
+          <div class="thumb">Page 1 · selected</div>
+          <div class="thumb" style="border-color: #e8b4d4; opacity: 0.75">Page 2</div>
+        </aside>
+        <main>
+          <div class="page">
+            <h2>Alex Martin</h2>
+            <p class="muted">Product designer · Paris</p>
+            <div class="edit">Edited experience line</div>
+            <div class="line"></div>
+            <div class="line"></div>
+            <div class="line short"></div>
+            <div class="line"></div>
+            <div class="line short"></div>
+            <div class="photo" title="Selected image"></div>
+            <div class="banner">Edit text &amp; images · rotate · download locally</div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </body>
+</html>

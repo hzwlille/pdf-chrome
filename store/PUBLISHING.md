@@ -5,8 +5,9 @@
 - [ ] Test Compress / Merge / Split + password PDF
 - [ ] `npm run package:store`
 - [ ] Upload ZIP from `dist/`
-- [ ] Fill listing from [LISTING.md](./LISTING.md)
-- [ ] Add privacy policy URL + screenshots
+- [ ] Fill listing from [LISTING.md](./LISTING.md) (plain-text Description block)
+- [ ] `npm run store:screenshots` → upload `store/screenshots/0*.png`
+- [ ] Add privacy policy URL
 - [ ] Submit for review
 
 ## Build upload ZIP
