@@ -4,6 +4,12 @@ Store review notes: copy the latest section into **Chrome Web Store → Package 
 
 Keep entries short and factual — reviewers compare this to the actual diff.
 
+## [1.2.1] — 2026-12-12
+
+Update store summary text in the extension package. No permission changes. No data collection changes.
+
+- Manifest description matches the Chrome Web Store listing summary (local / private / no upload)
+
 ## [1.2.0] — 2026-12-11
 
 Editor polish for text and images. No permission changes. No data collection changes.
