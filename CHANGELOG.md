@@ -4,6 +4,14 @@ Store review notes: copy the latest section into **Chrome Web Store → Package 
 
 Keep entries short and factual — reviewers compare this to the actual diff.
 
+## [1.2.2] — 2026-12-15
+
+Fix editor markup placement on dense PDFs and add Split page extract. No permission changes. No data collection changes.
+
+- Text/Highlight tools ignore PDF text-run overlays so clicks place annotations instead of only panning/editing runs
+- Sign modal sits above the editor chrome
+- Split tab: extract pages like `1,3,5-8` into one PDF; full per-page zip split unchanged
+
 ## [1.2.1] — 2026-12-12
 
 Update store summary text in the extension package. No permission changes. No data collection changes.

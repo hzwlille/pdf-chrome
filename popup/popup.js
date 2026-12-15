@@ -32,7 +32,7 @@ const TAB_LABELS = {
   },
   split: {
     upload: 'Drop a PDF here or click to browse',
-    hint: 'Split into one PDF per page (zip)',
+    hint: 'Split every page to a zip, or extract a page range',
     action: 'Split & Download',
     loading: 'Splitting…',
   },
@@ -61,6 +61,9 @@ const actionBtn = document.getElementById('actionBtn');
 const status = document.getElementById('status');
 const sizeSection = document.getElementById('sizeSection');
 const sizeInputs = document.querySelectorAll('input[name="size"]');
+const extractSection = document.getElementById('extractSection');
+const extractPagesInput = document.getElementById('extractPagesInput');
+const extractBtn = document.getElementById('extractBtn');
 
 let currentTab = 'compress';
 let pdfPassword = '';
@@ -273,6 +276,11 @@ function updateActionButton() {
   actionBtn.disabled = !selectedFile || !pdfDoc;
 }
 
+function updateExtractButton() {
+  extractBtn.disabled =
+    currentTab !== 'split' || !selectedFile || !pdfDoc || !fileBytes;
+}
+
 function updateTabUi() {
   const labels = TAB_LABELS[currentTab];
   uploadLabel.textContent = labels.upload;
@@ -280,7 +288,9 @@ function updateTabUi() {
   fileInput.multiple = currentTab === 'merge';
   mergeList.hidden = currentTab !== 'merge' || mergeItems.length === 0;
   sizeSection.hidden = !shouldShowSizeSection();
+  extractSection.hidden = currentTab !== 'split';
   updateActionButton();
+  updateExtractButton();
 }
 
 function restoreUiFromState() {
@@ -653,6 +663,80 @@ async function runMerge() {
   }
 }
 
+/** Parse "1,3,5-8" into 1-based page numbers within 1..total. Empty → []; invalid → null. */
+function parsePageSpec(spec, total) {
+  const raw = String(spec || '').trim();
+  if (!raw) return [];
+  const pages = new Set();
+  for (const part of raw.split(/[,，\s]+/).filter(Boolean)) {
+    const range = part.match(/^(\d+)\s*[-–—~至到]\s*(\d+)$/);
+    if (range) {
+      let a = Number(range[1]);
+      let b = Number(range[2]);
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+      if (a > b) [a, b] = [b, a];
+      for (let p = a; p <= b; p += 1) {
+        if (p < 1 || p > total) return null;
+        pages.add(p);
+      }
+      continue;
+    }
+    if (!/^\d+$/.test(part)) return null;
+    const n = Number(part);
+    if (n < 1 || n > total) return null;
+    pages.add(n);
+  }
+  return [...pages].sort((a, b) => a - b);
+}
+
+async function runExtract() {
+  if (!selectedFile || !fileBytes || !pdfDoc) return;
+
+  const total = pageCount || pdfDoc.numPages;
+  const pages = parsePageSpec(extractPagesInput?.value || '', total);
+  if (!pages || !pages.length) {
+    setStatus(`Enter pages between 1 and ${total} (e.g. 1,3,5-8)`, 'error');
+    return;
+  }
+
+  extractBtn.disabled = true;
+  extractBtn.classList.add('loading');
+  extractBtn.textContent = 'Extracting…';
+  const beforeBytes = selectedFile.size;
+
+  try {
+    setStatus(`Extracting ${pages.length} page${pages.length === 1 ? '' : 's'}…`, 'processing');
+    const src = await loadPdfLib(fileBytes, pdfPassword);
+    const out = await PDFDocument.create();
+    const indices = pages.map((p) => p - 1);
+    const copied = await out.copyPages(src, indices);
+    copied.forEach((page) => out.addPage(page));
+    const saved = await out.save({ useObjectStreams: true });
+    const blob = new Blob([saved], { type: 'application/pdf' });
+    const base = selectedFile.name.replace(/\.pdf$/i, '') || 'document';
+    const tag =
+      pages.length <= 6 ? pages.join('-') : `${pages[0]}-etc-${pages.length}p`;
+    downloadBlob(blob, `${base}-pages-${tag}.pdf`);
+    const summary = formatBeforeAfter(beforeBytes, blob.size);
+    setStatus(
+      `Done! Extracted ${pages.length} page${pages.length === 1 ? '' : 's'} · ${summary} 💕`,
+      'success'
+    );
+  } catch (err) {
+    console.error('Extract failed:', err);
+    if (isPasswordError(err)) {
+      showPasswordPrompt(() => runExtract());
+      setStatus('Wrong password — try again', 'error');
+    } else {
+      setStatus(`Extract failed: ${err.message || 'unknown error'}`, 'error');
+    }
+  } finally {
+    extractBtn.classList.remove('loading');
+    extractBtn.textContent = 'Extract & Download';
+    updateExtractButton();
+  }
+}
+
 async function runSplit() {
   if (!selectedFile || !fileBytes) return;
 
@@ -807,6 +891,17 @@ uploadZone.addEventListener('drop', (e) => {
 });
 
 actionBtn.addEventListener('click', runAction);
+
+extractBtn.addEventListener('click', () => {
+  runExtract();
+});
+
+extractPagesInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    runExtract();
+  }
+});
 
 const THEME_STORAGE_KEY = 'alanniTheme';
 const DEFAULT_THEME = 'pink';

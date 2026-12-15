@@ -10,7 +10,7 @@ Made with love for Alanni.
 |------|----------------|
 | **Compress** | Hybrid smart compression — text pages stay vector; scan/image pages are JPEG-compressed |
 | **Merge** | Combine multiple PDFs into one file; drag to reorder |
-| **Split** | Export each page as a separate PDF, downloaded as a `.zip` |
+| **Split** | Export each page as a separate PDF (`.zip`), or extract a page range into one PDF |
 | **Edit** | Reorder and rotate pages, edit existing text in its own font and color, place or resize images, and undo |
 
 **Also included:**
@@ -150,7 +150,7 @@ Quality floors: JPEG ≥ 55%, render scale ≥ 0.85× so output never looks too 
 |--------|----------|
 | Compress | `{original}-compressed.pdf` |
 | Merge | `merged.pdf` |
-| Split | `{original}-split.zip` (contains `…-page-01.pdf`, etc.) |
+| Split | `{original}-split.zip` (contains `…-page-01.pdf`, etc.), or `{original}-pages-….pdf` for extract |
 | Edit | `{original}-edited.pdf` |
 
 ## Updating dependencies

@@ -356,6 +356,30 @@ label {
   cursor: crosshair;
 }
 
+/*
+ * While placing text/highlight, existing PDF text runs and page images must
+ * not steal pointer events — otherwise clicks only drag/edit runs and the
+ * tool appears "broken" on dense pages.
+ */
+#overlay[data-tool="text"] .text-run,
+#overlay[data-tool="text"] .page-image-box,
+#overlay[data-tool="text"] .mark-box,
+#overlay[data-tool="text"] .mark-text,
+#overlay[data-tool="text"] .mark-grip,
+#overlay[data-tool="text"] .mark-remove,
+#overlay[data-tool="text"] .mark-scale,
+#overlay[data-tool="text"] .mark-rotate,
+#overlay[data-tool="highlight"] .text-run,
+#overlay[data-tool="highlight"] .page-image-box,
+#overlay[data-tool="highlight"] .mark-box,
+#overlay[data-tool="highlight"] .mark-text,
+#overlay[data-tool="highlight"] .mark-grip,
+#overlay[data-tool="highlight"] .mark-remove,
+#overlay[data-tool="highlight"] .mark-scale,
+#overlay[data-tool="highlight"] .mark-rotate {
+  pointer-events: none !important;
+}
+
 .mark {
   position: absolute;
   inset: 0;
@@ -835,7 +859,7 @@ label {
   align-items: center;
   justify-content: center;
   background: rgba(40, 20, 40, 0.35);
-  z-index: 5;
+  z-index: 80;
 }
 
 .modal-card {

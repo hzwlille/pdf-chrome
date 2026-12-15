@@ -2141,6 +2141,13 @@ function renderRun(run) {
   el.appendChild(label);
 
   el.addEventListener('pointerdown', (event) => {
+    // Placement tools: create text / start highlight instead of dragging the run.
+    if (tool === 'text') {
+      event.preventDefault();
+      createText(event);
+      setStatus('');
+      return;
+    }
     if (tool === 'highlight') {
       event.preventDefault();
       startHighlight(event);
@@ -3321,29 +3328,85 @@ function setTool(next) {
   });
 }
 
+function toolHint(next) {
+  if (!pdfDoc || !currentViewport) {
+    setStatus('Open a PDF before using markup tools', 'processing');
+    return;
+  }
+  if (next === 'text') setStatus('Click the page to place text', 'processing');
+  else if (next === 'highlight') setStatus('Drag on the page to highlight', 'processing');
+  else if (next === 'image') setStatus('Choose a PNG or JPEG to place', 'processing');
+}
+
+function isOverlayPlaceEvent(event) {
+  if (event.target === overlay) return true;
+  return event.target instanceof Element && event.target.classList.contains('run-cover');
+}
+
 document.querySelectorAll('.tool').forEach((button) => {
   button.addEventListener('click', () => {
     const next = button.dataset.tool;
     if (next === 'text' && tool === 'text') {
       setTool('select');
+      setStatus('');
+      return;
+    }
+    if (next === 'highlight' && tool === 'highlight') {
+      setTool('select');
+      setStatus('');
       return;
     }
     setTool(next);
-    if (next === 'sign') openSign();
-    if (next === 'image') imageInput.click();
+    if (next === 'sign') {
+      if (!pdfDoc) {
+        setStatus('Open a PDF before using markup tools', 'error');
+        setTool('select');
+        return;
+      }
+      setStatus('');
+      openSign();
+      return;
+    }
+    if (next === 'image') {
+      if (!pdfDoc) {
+        setStatus('Open a PDF before using markup tools', 'error');
+        setTool('select');
+        return;
+      }
+      toolHint('image');
+      imageInput.click();
+      return;
+    }
+    toolHint(next);
   });
 });
 
 overlay.addEventListener('pointerdown', (event) => {
-  if (!currentViewport || event.target !== overlay) return;
-  if (tool === 'text') {
-    createText(event);
+  if (!currentViewport) return;
+  if (tool !== 'text' && tool !== 'highlight') {
+    if (event.target !== overlay) return;
+    if (selectedMarkId != null) {
+      selectedMarkId = null;
+      paintMarks();
+    }
     return;
   }
-  if (tool === 'highlight') startHighlight(event);
-  if (selectedMarkId != null) {
-    selectedMarkId = null;
-    paintMarks();
+  if (
+    !isOverlayPlaceEvent(event) &&
+    event.target !== overlay &&
+    !overlay.contains(event.target)
+  ) {
+    return;
+  }
+  if (tool === 'text') {
+    event.preventDefault();
+    createText(event);
+    setStatus('');
+    return;
+  }
+  if (tool === 'highlight') {
+    event.preventDefault();
+    startHighlight(event);
   }
 });
 
