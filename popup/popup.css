@@ -212,8 +212,46 @@ body[data-theme="peach"] {
 
 .password-section[hidden],
 .merge-list[hidden],
-.size-section[hidden] {
+.size-section[hidden],
+.extract-section[hidden] {
   display: none;
+}
+
+.extract-section {
+  margin: 0 0 14px;
+}
+
+.extract-hint {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+
+.extract-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.extract-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: inherit;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.extract-row input:focus {
+  outline: 2px solid var(--accent);
+  border-color: var(--border-hover);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .password-row {

@@ -60,6 +60,23 @@
 
     <ul class="merge-list" id="mergeList" hidden></ul>
 
+    <section class="extract-section" id="extractSection" hidden>
+      <h2 class="section-label">Extract specific pages</h2>
+      <p class="extract-hint">Examples: 1,3,5-8 · leave empty and use Split for every page</p>
+      <div class="extract-row">
+        <input
+          type="text"
+          id="extractPagesInput"
+          placeholder="e.g. 1,3,5-8"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="button" class="btn-secondary" id="extractBtn" disabled>
+          Extract &amp; Download
+        </button>
+      </div>
+    </section>
+
     <section class="size-section" id="sizeSection">
       <h2 class="section-label">Compression size</h2>
       <label class="size-option">
